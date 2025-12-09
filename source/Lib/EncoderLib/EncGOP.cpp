@@ -625,6 +625,18 @@ void EncGOP::xEncodePicture( Picture* pic, EncPicture* picEncoder )
     pic->gopAdaptedQP += m_rcap.gopAdaptedQPAdj;
   }
 
+  if (m_pcEncCfg->m_analysisLoadMode & 1)
+  {
+      pic->loadAnalysisData(m_pcEncCfg->m_analysisLoadFileHQ,
+          pic->m_frameAnalysisLoadDataHQ);
+  }
+
+  if (m_pcEncCfg->m_analysisLoadMode & 2)
+  {
+      pic->loadAnalysisData(m_pcEncCfg->m_analysisLoadFileLQ,
+          pic->m_frameAnalysisLoadDataLQ);
+  }
+
   // compress next picture
   picEncoder->compressPicture( *pic, *this );
 
@@ -667,6 +679,24 @@ void EncGOP::xEncodePicture( Picture* pic, EncPicture* picEncoder )
   else
   {
     picEncoder->finalizePicture( *pic );
+
+    if (m_pcEncCfg->m_analysisSaveMode)
+    {
+        pic->saveAnalysisData(m_pcEncCfg->m_analysisSaveFile);
+    }
+    if (m_pcEncCfg->m_analysisSaveMode)
+    {
+        pic->m_frameAnalysisSaveData.clear();
+    }
+    if (m_pcEncCfg->m_analysisLoadMode & 1)
+    {
+        pic->m_frameAnalysisLoadDataHQ.clear();
+    }
+    if (m_pcEncCfg->m_analysisLoadMode & 2)
+    {
+        pic->m_frameAnalysisLoadDataLQ.clear();
+    }
+
     pic->isReconstructed = true;
     if( pic->picApsGlobal ) pic->picApsGlobal->initalized = true;
     m_freePicEncoderList.push_back( picEncoder );

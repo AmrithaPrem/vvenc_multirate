@@ -499,7 +499,57 @@ void EncCu::encodeCtu( Picture* pic, int (&prevQP)[MAX_NUM_CH], uint32_t ctuXPos
     prevQP[CH_L] = prevQP[CH_C] = slice->sliceQp; // hlm: call CU::predictQP() here!
   }
 
-  xCompressCtu( cs, ctuArea, ctuRsAddr, prevQP );
+  // Load partitioning from analysis data if available
+  CUPartitionGroup* loadedPartitionGroupHQ = nullptr;
+  CUPartitionGroup* loadedPartitionGroupLQ = nullptr;
+  if (m_pcEncCfg->m_analysisLoadMode & 1)
+  {
+      auto it = pic->m_frameAnalysisLoadDataHQ.find(ctuRsAddr);
+      if (it != pic->m_frameAnalysisLoadDataHQ.end())
+      {
+          loadedPartitionGroupHQ = &it->second;
+      }
+  }
+  if (m_pcEncCfg->m_analysisLoadMode & 2)
+  {
+      auto it = pic->m_frameAnalysisLoadDataLQ.find(ctuRsAddr);
+      if (it != pic->m_frameAnalysisLoadDataLQ.end())
+      {
+          loadedPartitionGroupLQ = &it->second;
+      }
+  }
+  cs.m_hasValidPartition = false;
+  xCompressCtu(cs,
+      ctuArea,
+      ctuRsAddr,
+      prevQP,
+      loadedPartitionGroupHQ,
+      loadedPartitionGroupLQ);
+  cs.m_hasValidPartition = false;
+
+  if (m_pcEncCfg->m_analysisSaveMode)
+  {
+      // Store the analysis data in the frame-level vector
+      CUPartitionGroup& partitionGroup = pic->m_frameAnalysisSaveData[ctuRsAddr];
+
+      // Collect all CU partitions in the current CTU
+      for (auto& cu : cs.traverseCUs(ctuArea, CH_L))
+      {
+          if (cu.Y().width > 0 && cu.Y().height > 0)
+          {
+              CUPartitionInfo partitionInfo = { cu.Y().x, cu.Y().y, static_cast<int>(cu.Y().width), static_cast<int>(cu.Y().height) };
+              partitionGroup.cuPartitionsLuma.push_back(partitionInfo);
+          }
+      }
+      for (auto& cu : cs.traverseCUs(ctuArea, CH_C))
+      {
+          if ((cu.Cb().width > 0) && (cu.Cb().height > 0))
+          {
+              CUPartitionInfo partitionInfo = { cu.Cb().x, cu.Cb().y, static_cast<int>(cu.Cb().width), static_cast<int>(cu.Cb().height) };
+              partitionGroup.cuPartitionsChroma.push_back(partitionInfo);
+          }
+      }
+  }
 
   m_CABACEstimator->resetBits();
   m_CABACEstimator->coding_tree_unit( cs, ctuArea, prevQP, ctuRsAddr, true, true );
@@ -517,7 +567,12 @@ void EncCu::encodeCtu( Picture* pic, int (&prevQP)[MAX_NUM_CH], uint32_t ctuXPos
 // Protected member functions
 // ====================================================================================================================
 
-void EncCu::xCompressCtu( CodingStructure& cs, const UnitArea& area, const unsigned ctuRsAddr, const int prevQP[] )
+void EncCu::xCompressCtu(CodingStructure& cs,
+    const UnitArea& area,
+    const unsigned ctuRsAddr,
+    const int prevQP[],
+    const CUPartitionGroup* loadedPartitionGroupHQ,
+    const CUPartitionGroup* loadedPartitionGroupLQ)
 {
   m_tileIdx = cs.pps->getTileIdx( area.lumaPos() );
 
@@ -562,7 +617,12 @@ void EncCu::xCompressCtu( CodingStructure& cs, const UnitArea& area, const unsig
   tempCS->baseQP       = bestCS->baseQP       = cs.slice->sliceQp;
   tempCS->prevQP[CH_L] = bestCS->prevQP[CH_L] = prevQP[CH_L];
 
-  xCompressCU( tempCS, bestCS, *partitioner );
+  xCompressCU(tempCS,
+      bestCS,
+      *partitioner,
+      loadedPartitionGroupHQ,
+      loadedPartitionGroupLQ);
+
   // all signals were already copied during compression if the CTU was split - at this point only the structures are copied to the top level CS
   
   // Ensure that a coding was found
@@ -589,7 +649,11 @@ void EncCu::xCompressCtu( CodingStructure& cs, const UnitArea& area, const unsig
     tempCS->baseQP       = bestCS->baseQP       = cs.slice->sliceQp;
     tempCS->prevQP[CH_C] = bestCS->prevQP[CH_C] = prevQP[CH_C];
 
-    xCompressCU( tempCS, bestCS, *partitioner );
+    xCompressCU(tempCS,
+        bestCS,
+        *partitioner,
+        loadedPartitionGroupHQ,
+        loadedPartitionGroupLQ);
     
     // Ensure that a coding was found
     // Selected mode's RD-cost must be not MAX_DOUBLE.
@@ -714,7 +778,11 @@ void xCheckFastCuChromaSplitting( CodingStructure*& tempCS, CodingStructure*& be
   }
 }
 
-void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Partitioner& partitioner )
+void EncCu::xCompressCU(CodingStructure*& tempCS,
+    CodingStructure*& bestCS,
+    Partitioner& partitioner,
+    const CUPartitionGroup* externPartitionGroupHQ,
+    const CUPartitionGroup* externPartitionGroupLQ) 
 {
   const Area& lumaArea = tempCS->area.Y();
 
@@ -724,6 +792,87 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
   const uint32_t uiLPelX  = tempCS->area.Y().lumaPos().x;
   const uint32_t uiTPelY  = tempCS->area.Y().lumaPos().y;
   const bool isBimEnabled = (m_pcEncCfg->m_blockImportanceMapping && !bestCS->picture->m_picShared->m_ctuBimQpOffset.empty());
+
+  const std::vector<CUPartitionInfo>* externPartitionListHQ = nullptr;
+  const std::vector<CUPartitionInfo>* externPartitionListLQ = nullptr;
+  bool forceNotSplit = false;
+  bool forceSplit = false;
+  int minRefDepth = 0;
+  int maxRefDepth = 0;
+
+  // Check partition group from high-quality reference encoding
+  if (externPartitionGroupHQ && slice.sliceType != VVENC_I_SLICE)
+  {
+      externPartitionListHQ = isLuma(partitioner.chType)
+          ? &externPartitionGroupHQ->cuPartitionsLuma
+          : &externPartitionGroupHQ->cuPartitionsChroma;
+
+      if (externPartitionListHQ)
+      {
+          for (const auto& partition : *externPartitionListHQ)
+          {
+              Area refCuAreaHQ(partition.x,
+                  partition.y,
+                  partition.width,
+                  partition.height);
+              if (refCuAreaHQ.contains(lumaArea))
+              {
+                  maxRefDepth = floorLog2(tempCS->sps->CTUSize) -
+                      std::max(floorLog2(refCuAreaHQ.width), floorLog2(refCuAreaHQ.height));
+                  if (partitioner.currDepth >= maxRefDepth)
+                  {
+                      forceNotSplit = true;
+                  }
+                  if (m_pcEncCfg->m_analysisLoadMode == 4)
+                  {
+                      minRefDepth = std::max(0, maxRefDepth - 1);
+                      if (partitioner.currDepth < minRefDepth)
+                      {
+                          forceSplit = true;
+                      }
+                  }
+                  break;
+              }
+          }
+      }
+  }
+
+  // Check partition group from low-quality reference encoding
+  if (externPartitionGroupLQ && slice.sliceType != VVENC_I_SLICE)
+  {
+      externPartitionListLQ = isLuma(partitioner.chType)
+          ? &externPartitionGroupLQ->cuPartitionsLuma
+          : &externPartitionGroupLQ->cuPartitionsChroma;
+
+      if (externPartitionListLQ)
+      {
+          for (const auto& partition : *externPartitionListLQ)
+          {
+              Area refCuAreaLQ(partition.x,
+                  partition.y,
+                  partition.width,
+                  partition.height);
+              if (lumaArea.contains(refCuAreaLQ))
+              {
+                  minRefDepth = floorLog2(tempCS->sps->CTUSize) -
+                      std::max(floorLog2(refCuAreaLQ.width), floorLog2(refCuAreaLQ.height));
+                  if (m_pcEncCfg->m_analysisLoadMode == 4)
+                  {
+                      maxRefDepth = minRefDepth + 1;
+                      if (partitioner.currDepth >= maxRefDepth)
+                      {
+                          forceNotSplit = true;
+                      }
+                  }
+                  if (partitioner.currDepth < minRefDepth)
+                  {
+                      forceSplit = true;
+                  }
+                  break;
+              }
+          }
+      }
+  }
 
   m_modeCtrl.initBlk( tempCS->area, slice.pic->poc );
   m_CABACEstimator->determineNeighborCus( *tempCS, partitioner.currArea(), partitioner.chType, partitioner.treeType );
@@ -846,202 +995,228 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
 
   m_cInterSearch.resetSavedAffineMotion();
   {
-    const ComprCUCtx &cuECtx      = *m_modeCtrl.comprCUCtx;
-    const CodingStructure& cs     = *tempCS;
-    const PartSplit implicitSplit = partitioner.getImplicitSplit( cs );
-    const bool isBoundary         = implicitSplit != CU_DONT_SPLIT;
-    const bool lossless           = false;
-    int qp                        = cs.baseQP;
+      const ComprCUCtx& cuECtx = *m_modeCtrl.comprCUCtx;
+      const CodingStructure& cs = *tempCS;
+      const PartSplit implicitSplit = partitioner.getImplicitSplit(cs);
+      const bool isBoundary = implicitSplit != CU_DONT_SPLIT;
+      const bool lossless = false;
+      int qp = cs.baseQP;
 
 #if ENABLE_MEASURE_SEARCH_SPACE
-    if( !isBoundary )
-    {
-      g_searchSpaceAcc.addPartition( partitioner.currArea(), partitioner.isSepTree( *tempCS ) ? partitioner.chType : MAX_NUM_CH );
-    }
+      if (!isBoundary)
+      {
+          g_searchSpaceAcc.addPartition(partitioner.currArea(), partitioner.isSepTree(*tempCS) ? partitioner.chType : MAX_NUM_CH);
+      }
 
 #endif
-    if( ! isBoundary )
-    {
-      if (pps.useDQP && partitioner.isSepTree (*tempCS) && isChroma (partitioner.chType))
+      /* Even if the LQ reference has CU split, it may not split */
+      if (forceSplit && m_pcEncCfg->m_analysisLoadMode & 2)
       {
-        const ChromaFormat chromaFm = tempCS->area.chromaFormat;
-        const Position chromaCentral (tempCS->area.Cb().chromaPos().offset (tempCS->area.Cb().chromaSize().width >> 1, tempCS->area.Cb().chromaSize().height >> 1));
-        const Position lumaRefPos (chromaCentral.x << getChannelTypeScaleX (CH_C, chromaFm), chromaCentral.y << getChannelTypeScaleY (CH_C, chromaFm));
-        const CodingUnit* colLumaCu = bestCS->lumaCS->getCU (lumaRefPos, CH_L, TREE_D);
-        // update qp
-        qp = colLumaCu->qp;
+          EncTestMode encTestQt({ ETM_SPLIT_QT, ETO_STANDARD, qp, false }), encTestBtv({ ETM_SPLIT_BT_V, ETO_STANDARD, qp, false }),
+              encTestBth({ ETM_SPLIT_BT_H, ETO_STANDARD, qp, false }), encTestTth({ ETM_SPLIT_TT_H, ETO_STANDARD, qp, false }),
+              encTestTtv({ ETM_SPLIT_TT_V, ETO_STANDARD, qp, false });
+          bool canqt = m_modeCtrl.trySplit(encTestQt, cs, partitioner, encTestQt) && partitioner.canSplit(CU_QUAD_SPLIT, cs),
+              canbv = m_modeCtrl.trySplit(encTestBtv, cs, partitioner, encTestQt) && partitioner.canSplit(CU_VERT_SPLIT, cs),
+              canbh = m_modeCtrl.trySplit(encTestBth, cs, partitioner, encTestQt) && partitioner.canSplit(CU_HORZ_SPLIT, cs),
+              canth = m_modeCtrl.trySplit(encTestTth, cs, partitioner, encTestQt) && partitioner.canSplit(CU_TRIH_SPLIT, cs),
+              cantv = m_modeCtrl.trySplit(encTestTtv, cs, partitioner, encTestQt) && partitioner.canSplit(CU_TRIV_SPLIT, cs);
+
+          if (!canqt && !canbh && !canbv && !canth && !cantv)
+              forceSplit = false;
+
       }
 
-      m_cIntraSearch.reset();
-
-      bool isReuseCU = m_modeCtrl.isReusingCuValid( cs, partitioner, qp );
-
-      bool checkIbc = m_pcEncCfg->m_IBCMode && bestCS->picture->useIBC && (partitioner.chType == CH_L);
-      if ((m_pcEncCfg->m_IBCFastMethod>3) && (cs.area.lwidth() * cs.area.lheight()) > (16 * 16))
+      if (!isBoundary && !forceSplit)
       {
-        checkIbc = false;
-      }
-      if( isReuseCU )
-      {
-        xReuseCachedResult( tempCS, bestCS, partitioner );
-      }
-      else
-      {
-        // add first pass modes
-        if ( !slice.isIntra() && !slice.isIRAP() && !( cs.area.lwidth() == 4 && cs.area.lheight() == 4 ) && !partitioner.isConsIntra() )
-        {
-          // add inter modes
-          EncTestMode encTestModeSkip = { ETM_MERGE_SKIP, ETO_STANDARD, qp, lossless };
-          if (m_modeCtrl.tryMode(encTestModeSkip, cs, partitioner))
+          if (pps.useDQP && partitioner.isSepTree(*tempCS) && isChroma(partitioner.chType))
           {
-            xCheckRDCostUnifiedMerge(tempCS, bestCS, partitioner, encTestModeSkip);
-
-            CodingUnit* cu = bestCS->getCU(partitioner.chType, partitioner.treeType);
-            if (cu)
-              cu->mmvdSkip = cu->skip == false ? false : cu->mmvdSkip;
-          }
-          EncTestMode encTestMode = { ETM_INTER_ME, ETO_STANDARD, qp, lossless };
-          if (m_modeCtrl.tryMode(encTestMode, cs, partitioner))
-          {
-            xCheckRDCostInter(tempCS, bestCS, partitioner, encTestMode);
+              const ChromaFormat chromaFm = tempCS->area.chromaFormat;
+              const Position chromaCentral(tempCS->area.Cb().chromaPos().offset(tempCS->area.Cb().chromaSize().width >> 1, tempCS->area.Cb().chromaSize().height >> 1));
+              const Position lumaRefPos(chromaCentral.x << getChannelTypeScaleX(CH_C, chromaFm), chromaCentral.y << getChannelTypeScaleY(CH_C, chromaFm));
+              const CodingUnit* colLumaCu = bestCS->lumaCS->getCU(lumaRefPos, CH_L, TREE_D);
+              // update qp
+              qp = colLumaCu->qp;
           }
 
-          if (m_pcEncCfg->m_AMVRspeed)
-          {
-            double bestIntPelCost = MAX_DOUBLE;
+          m_cIntraSearch.reset();
 
-            EncTestMode encTestMode = {ETM_INTER_IMV, ETO_STANDARD, qp, lossless};
-            if( m_modeCtrl.tryMode( encTestMode, cs, partitioner ) )
-            {
-              const bool skipAltHpelIF = ( int( ( encTestMode.opts & ETO_IMV ) >> ETO_IMV_SHIFT ) == 4 ) && ( bestIntPelCost > 1.25 * bestCS->cost );
-              if (!skipAltHpelIF)
+          bool isReuseCU = m_modeCtrl.isReusingCuValid(cs, partitioner, qp);
+
+          bool checkIbc = m_pcEncCfg->m_IBCMode && bestCS->picture->useIBC && (partitioner.chType == CH_L);
+          if ((m_pcEncCfg->m_IBCFastMethod > 3) && (cs.area.lwidth() * cs.area.lheight()) > (16 * 16))
+          {
+              checkIbc = false;
+          }
+          if (isReuseCU)
+          {
+              xReuseCachedResult(tempCS, bestCS, partitioner);
+          }
+          else
+          {
+              // add first pass modes
+              if (!slice.isIntra() && !slice.isIRAP() && !(cs.area.lwidth() == 4 && cs.area.lheight() == 4) && !partitioner.isConsIntra())
               {
-                xCheckRDCostInterIMV(tempCS, bestCS, partitioner, encTestMode );
+                  // add inter modes
+                  EncTestMode encTestModeSkip = { ETM_MERGE_SKIP, ETO_STANDARD, qp, lossless };
+                  if (m_modeCtrl.tryMode(encTestModeSkip, cs, partitioner))
+                  {
+                      xCheckRDCostUnifiedMerge(tempCS, bestCS, partitioner, encTestModeSkip);
+
+                      CodingUnit* cu = bestCS->getCU(partitioner.chType, partitioner.treeType);
+                      if (cu)
+                          cu->mmvdSkip = cu->skip == false ? false : cu->mmvdSkip;
+                  }
+                  EncTestMode encTestMode = { ETM_INTER_ME, ETO_STANDARD, qp, lossless };
+                  if (m_modeCtrl.tryMode(encTestMode, cs, partitioner))
+                  {
+                      xCheckRDCostInter(tempCS, bestCS, partitioner, encTestMode);
+                  }
+
+                  if (m_pcEncCfg->m_AMVRspeed)
+                  {
+                      double bestIntPelCost = MAX_DOUBLE;
+
+                      EncTestMode encTestMode = { ETM_INTER_IMV, ETO_STANDARD, qp, lossless };
+                      if (m_modeCtrl.tryMode(encTestMode, cs, partitioner))
+                      {
+                          const bool skipAltHpelIF = (int((encTestMode.opts & ETO_IMV) >> ETO_IMV_SHIFT) == 4) && (bestIntPelCost > 1.25 * bestCS->cost);
+                          if (!skipAltHpelIF)
+                          {
+                              xCheckRDCostInterIMV(tempCS, bestCS, partitioner, encTestMode);
+                          }
+                      }
+                  }
               }
-            }
-          }
-        }
 
-        if (checkIbc && !partitioner.isConsInter())
-        {
-          EncTestMode encTestModeIBCMerge = { ETM_IBC_MERGE, ETO_STANDARD, qp, lossless };
-          if ((m_pcEncCfg->m_IBCFastMethod < 4) && (partitioner.chType == CH_L) && m_modeCtrl.tryMode(encTestModeIBCMerge, cs, partitioner))
+              if (checkIbc && !partitioner.isConsInter())
+              {
+                  EncTestMode encTestModeIBCMerge = { ETM_IBC_MERGE, ETO_STANDARD, qp, lossless };
+                  if ((m_pcEncCfg->m_IBCFastMethod < 4) && (partitioner.chType == CH_L) && m_modeCtrl.tryMode(encTestModeIBCMerge, cs, partitioner))
+                  {
+                      xCheckRDCostIBCModeMerge2Nx2N(tempCS, bestCS, partitioner, encTestModeIBCMerge);
+                  }
+
+                  EncTestMode encTestModeIBC = { ETM_IBC, ETO_STANDARD, qp, lossless };
+                  if (m_modeCtrl.tryMode(encTestModeIBC, cs, partitioner))
+                  {
+                      xCheckRDCostIBCMode(tempCS, bestCS, partitioner, encTestModeIBC);
+                  }
+              }
+              if (m_EDO && bestCS->cost != MAX_DOUBLE)
+              {
+                  xCalDebCost(*bestCS, partitioner);
+              }
+
+              // add intra modes
+              EncTestMode encTestMode({ ETM_INTRA, ETO_STANDARD, qp, lossless });
+              if (!partitioner.isConsInter() && m_modeCtrl.tryMode(encTestMode, cs, partitioner))
+              {
+                  xCheckRDCostIntra(tempCS, bestCS, partitioner, encTestMode);
+              }
+          } // reusing cu
+
+          m_modeCtrl.beforeSplit(partitioner);
+
+          if (cuECtx.bestCS && ((cuECtx.bestCostNoImv == (MAX_DOUBLE * .5) || cuECtx.isReusingCu) && !slice.isIntra()))
           {
-            xCheckRDCostIBCModeMerge2Nx2N(tempCS, bestCS, partitioner, encTestModeIBCMerge);
+              m_cInterSearch.loadGlobalUniMvs(lumaArea, *pps.pcv);
           }
 
-          EncTestMode encTestModeIBC = { ETM_IBC, ETO_STANDARD, qp, lossless };
-          if (m_modeCtrl.tryMode(encTestModeIBC, cs, partitioner))
+          if (!cs.slice->isIntra() && (partitioner.chType == CH_L) && (m_pcEncCfg->m_qtbttSpeedUpMode & 2) && (partitioner.currQtDepth < 3) && bestCS->cus.size())
           {
-            xCheckRDCostIBCMode(tempCS, bestCS, partitioner, encTestModeIBC);
+              int flagDbefore = (bestCS->cus[0]->mergeFlag && !bestCS->cus[0]->mmvdMergeFlag && !bestCS->cus[0]->ispMode && !bestCS->cus[0]->geo) ? 1 : 0;
+              if (partitioner.currQtDepth == 0)
+              {
+                  m_MergeSimpleFlag = flagDbefore;
+              }
+              else
+              {
+                  int markFlag = (partitioner.currQtDepth == 1) ? 1 : 3;
+                  m_MergeSimpleFlag = (flagDbefore << partitioner.currQtDepth) | (m_MergeSimpleFlag & markFlag);
+              }
           }
-        }
-        if( m_EDO && bestCS->cost != MAX_DOUBLE )
-        {
-          xCalDebCost(*bestCS, partitioner);
-        }
+      } //boundary
 
-        // add intra modes
-        EncTestMode encTestMode( {ETM_INTRA, ETO_STANDARD, qp, lossless} );
-        if( !partitioner.isConsInter() && m_modeCtrl.tryMode( encTestMode, cs, partitioner ) )
-        {
-          xCheckRDCostIntra( tempCS, bestCS, partitioner, encTestMode );
-        }
-      } // reusing cu
-
-      m_modeCtrl.beforeSplit( partitioner );
-
-      if (cuECtx.bestCS && ((cuECtx.bestCostNoImv == (MAX_DOUBLE * .5) || cuECtx.isReusingCu) && !slice.isIntra()) )
+      if ((m_pcEncCfg->m_analysisLoadMode & 1) && externPartitionListHQ)
       {
-        m_cInterSearch.loadGlobalUniMvs( lumaArea, *pps.pcv );
+          if (!bestCS->cus.empty())
+              tempCS->m_hasValidPartition = bestCS->m_hasValidPartition = true;
       }
 
-      if (!cs.slice->isIntra() && (partitioner.chType == CH_L) && ( m_pcEncCfg->m_qtbttSpeedUpMode & 2) && (partitioner.currQtDepth < 3) && bestCS->cus.size())
+      if ((m_pcEncCfg->m_IntraPeriod == 1) && (partitioner.chType == CH_C))
       {
-        int flagDbefore = (bestCS->cus[0]->mergeFlag && !bestCS->cus[0]->mmvdMergeFlag && !bestCS->cus[0]->ispMode && !bestCS->cus[0]->geo) ? 1 : 0;
-        if (partitioner.currQtDepth == 0)
-        {
-          m_MergeSimpleFlag = flagDbefore;
-        }
-        else
-        {
-          int markFlag = (partitioner.currQtDepth == 1) ? 1 : 3;
-          m_MergeSimpleFlag = (flagDbefore << partitioner.currQtDepth) | (m_MergeSimpleFlag & markFlag);
-        }
+          xCheckFastCuChromaSplitting(tempCS, bestCS, partitioner, *m_modeCtrl.comprCUCtx);
       }
-    } //boundary
-
-    if( ( m_pcEncCfg->m_IntraPeriod == 1 ) && ( partitioner.chType == CH_C ) )
-    {
-      xCheckFastCuChromaSplitting( tempCS, bestCS, partitioner, *m_modeCtrl.comprCUCtx );
-    }
-    //////////////////////////////////////////////////////////////////////////
-    // split modes
-    EncTestMode lastTestMode;
-
-    if( cuECtx.qtBeforeBt )
-    {
-      EncTestMode encTestMode( { ETM_SPLIT_QT, ETO_STANDARD, qp, false } );
-      if( m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
+      //////////////////////////////////////////////////////////////////////////
+      // split modes
+      if (!forceNotSplit || (forceNotSplit && !tempCS->m_hasValidPartition))
       {
-        lastTestMode = encTestMode;
-        xCheckModeSplit( tempCS, bestCS, partitioner, encTestMode );
-      }
-    }
+          EncTestMode lastTestMode;
 
-    if( partitioner.canSplit( CU_HORZ_SPLIT, cs ) )
-    {
-      // add split modes
-      EncTestMode encTestMode( { ETM_SPLIT_BT_H, ETO_STANDARD, qp, false } );
-      if( m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
-      {
-        lastTestMode = encTestMode;
-        xCheckModeSplit( tempCS, bestCS, partitioner, encTestMode );
-      }
-    }
+          if (cuECtx.qtBeforeBt)
+          {
+              EncTestMode encTestMode({ ETM_SPLIT_QT, ETO_STANDARD, qp, false });
+              if (m_modeCtrl.trySplit(encTestMode, cs, partitioner, lastTestMode))
+              {
+                  lastTestMode = encTestMode;
+                  xCheckModeSplit(tempCS, bestCS, partitioner, encTestMode);
+              }
+          }
 
-    if( partitioner.canSplit( CU_VERT_SPLIT, cs ) )
-    {
-      // add split modes
-      EncTestMode encTestMode( { ETM_SPLIT_BT_V, ETO_STANDARD, qp, false } );
-      if( m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
-      {
-        lastTestMode = encTestMode;
-        xCheckModeSplit( tempCS, bestCS, partitioner, encTestMode );
-      }
-    }
+          if (partitioner.canSplit(CU_HORZ_SPLIT, cs))
+          {
+              // add split modes
+              EncTestMode encTestMode({ ETM_SPLIT_BT_H, ETO_STANDARD, qp, false });
+              if (m_modeCtrl.trySplit(encTestMode, cs, partitioner, lastTestMode))
+              {
+                  lastTestMode = encTestMode;
+                  xCheckModeSplit(tempCS, bestCS, partitioner, encTestMode);
+              }
+          }
 
-    if( partitioner.canSplit( CU_TRIH_SPLIT, cs ) )
-    {
-      // add split modes
-      EncTestMode encTestMode( { ETM_SPLIT_TT_H, ETO_STANDARD, qp, false } );
-      if( m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
-      {
-        lastTestMode = encTestMode;
-        xCheckModeSplit( tempCS, bestCS, partitioner, encTestMode );
-      }
-    }
+          if (partitioner.canSplit(CU_VERT_SPLIT, cs))
+          {
+              // add split modes
+              EncTestMode encTestMode({ ETM_SPLIT_BT_V, ETO_STANDARD, qp, false });
+              if (m_modeCtrl.trySplit(encTestMode, cs, partitioner, lastTestMode))
+              {
+                  lastTestMode = encTestMode;
+                  xCheckModeSplit(tempCS, bestCS, partitioner, encTestMode);
+              }
+          }
 
-    if( partitioner.canSplit( CU_TRIV_SPLIT, cs ) )
-    {
-      // add split modes
-      EncTestMode encTestMode( { ETM_SPLIT_TT_V, ETO_STANDARD, qp, false } );
-      if( m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
-      {
-        lastTestMode = encTestMode;
-        xCheckModeSplit( tempCS, bestCS, partitioner, encTestMode );
-      }
-    }
+          if (partitioner.canSplit(CU_TRIH_SPLIT, cs))
+          {
+              // add split modes
+              EncTestMode encTestMode({ ETM_SPLIT_TT_H, ETO_STANDARD, qp, false });
+              if (m_modeCtrl.trySplit(encTestMode, cs, partitioner, lastTestMode))
+              {
+                  lastTestMode = encTestMode;
+                  xCheckModeSplit(tempCS, bestCS, partitioner, encTestMode);
+              }
+          }
 
-    if( !cuECtx.qtBeforeBt )
-    {
-      EncTestMode encTestMode( { ETM_SPLIT_QT, ETO_STANDARD, qp, false } );
-      if( m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
-      {
-        lastTestMode = encTestMode;
-        xCheckModeSplit( tempCS, bestCS, partitioner, encTestMode );
+          if (partitioner.canSplit(CU_TRIV_SPLIT, cs))
+          {
+              // add split modes
+              EncTestMode encTestMode({ ETM_SPLIT_TT_V, ETO_STANDARD, qp, false });
+              if (m_modeCtrl.trySplit(encTestMode, cs, partitioner, lastTestMode))
+              {
+                  lastTestMode = encTestMode;
+                  xCheckModeSplit(tempCS, bestCS, partitioner, encTestMode);
+              }
+          }
+
+          if (!cuECtx.qtBeforeBt)
+          {
+              EncTestMode encTestMode({ ETM_SPLIT_QT, ETO_STANDARD, qp, false });
+              if (m_modeCtrl.trySplit(encTestMode, cs, partitioner, lastTestMode))
+              {
+                  lastTestMode = encTestMode;
+                  xCheckModeSplit(tempCS, bestCS, partitioner, encTestMode);
+              }
+          }
       }
-    }
   }
 
   if( bestCS->cus.empty() )
@@ -1096,7 +1271,12 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
 }
 
 
-void EncCu::xCheckModeSplit(CodingStructure *&tempCS, CodingStructure *&bestCS, Partitioner &partitioner, const EncTestMode& encTestMode )
+void EncCu::xCheckModeSplit(CodingStructure*& tempCS,
+    CodingStructure*& bestCS,
+    Partitioner& partitioner,
+    const EncTestMode& encTestMode,
+    const CUPartitionGroup* externPartitionGroupHQ,
+    const CUPartitionGroup* externPartitionGroupLQ) 
 {
   const ModeType modeTypeParent  = partitioner.modeType;
   const TreeType treeTypeParent  = partitioner.treeType;
@@ -1139,7 +1319,15 @@ void EncCu::xCheckModeSplit(CodingStructure *&tempCS, CodingStructure *&bestCS, 
       }
     }
 
-    xCheckModeSplitInternal( tempCS, bestCS, partitioner, encTestMode, modeTypeParent, skipInterPass );
+    xCheckModeSplitInternal(tempCS,
+        bestCS,
+        partitioner,
+        encTestMode,
+        modeTypeParent,
+        skipInterPass,
+        externPartitionGroupHQ,
+        externPartitionGroupLQ);
+    
     //recover cons modes
     partitioner.modeType = modeTypeParent;
     partitioner.treeType = treeTypeParent;
@@ -1159,7 +1347,14 @@ void EncCu::xCheckModeSplit(CodingStructure *&tempCS, CodingStructure *&bestCS, 
   }
 }
 
-void EncCu::xCheckModeSplitInternal(CodingStructure *&tempCS, CodingStructure *&bestCS, Partitioner &partitioner, const EncTestMode& encTestMode, const ModeType modeTypeParent, bool& skipInterPass )
+void EncCu::xCheckModeSplitInternal(CodingStructure*& tempCS,
+    CodingStructure*& bestCS,
+    Partitioner& partitioner,
+    const EncTestMode& encTestMode,
+    const ModeType modeTypeParent,
+    bool& skipInterPass,
+    const CUPartitionGroup* externPartitionGroupHQ,
+    const CUPartitionGroup* externPartitionGroupLQ)
 {
   const int qp                     = encTestMode.qp;
   const int oldPrevQp              = tempCS->prevQP[partitioner.chType];
@@ -1302,13 +1497,18 @@ void EncCu::xCheckModeSplitInternal(CodingStructure *&tempCS, CodingStructure *&
 
       tempSubCS->bestParent = bestSubCS->bestParent = bestCS;
 
-      xCompressCU(tempSubCS, bestSubCS, partitioner );
+      xCompressCU(tempSubCS,
+          bestSubCS,
+          partitioner,
+          externPartitionGroupHQ,
+          externPartitionGroupLQ);
 
       tempSubCS->bestParent = bestSubCS->bestParent = nullptr;
 
       if( bestSubCS->cost == MAX_DOUBLE )
       {
-        CHECK( split == CU_QUAD_SPLIT, "Split decision reusing cannot skip quad split" );
+        if (!((m_pcEncCfg->m_analysisLoadMode & 1) && externPartitionGroupHQ))
+          CHECK(split == CU_QUAD_SPLIT, "Split decision reusing cannot skip quad split"); 
         tempCS->cost = MAX_DOUBLE;
         tempCS->costDbOffset = 0;
         m_CurrCtx--;
@@ -1448,7 +1648,11 @@ void EncCu::xCheckModeSplitInternal(CodingStructure *&tempCS, CodingStructure *&
     tempCS->initSubStructure( *bestCSChroma, partitioner.chType, partitioner.currArea(), false );
     tempCSChroma->lumaCS = tempCS;
     bestCSChroma->lumaCS = tempCS;
-    xCompressCU( tempCSChroma, bestCSChroma, partitioner );
+    xCompressCU(tempCSChroma,
+        bestCSChroma,
+        partitioner,
+        externPartitionGroupHQ,
+        externPartitionGroupLQ);
 
     //attach chromaCS to luma CS and update cost
     tempCS->useSubStructure( *bestCSChroma, partitioner.chType, TREE_D, CS::getArea( *bestCSChroma, partitioner.currArea(), partitioner.chType, partitioner.treeType ), false );

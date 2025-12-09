@@ -330,7 +330,12 @@ private:
   void xCalDebCost            ( CodingStructure& cs, Partitioner& partitioner );
   Distortion xGetDistortionDb ( CodingStructure& cs, CPelBuf& org, CPelBuf& reco, const CompArea& compArea, bool beforeDb );
 
-  void xCompressCU            ( CodingStructure*& tempCS, CodingStructure*& bestCS, Partitioner& pm );
+  void xCompressCU            (CodingStructure*& tempCS,
+                               CodingStructure*& bestCS,
+                               Partitioner& pm,
+                               const CUPartitionGroup* loadedPartitionGroupHQ,
+                               const CUPartitionGroup* loadedPartitionGroupLQ);
+  
   bool xCheckBestMode         ( CodingStructure*& tempCS, CodingStructure*& bestCS, Partitioner& pm, const EncTestMode& encTestmode, const bool useEDO = false );
 
   void xCheckRDCostIntra      ( CodingStructure*& tempCS, CodingStructure*& bestCS, Partitioner& pm, const EncTestMode& encTestMode );
@@ -338,8 +343,22 @@ private:
   void xCheckRDCostInterIMV   ( CodingStructure*& tempCS, CodingStructure*& bestCS, Partitioner& pm, const EncTestMode& encTestMode );
   void xCheckRDCostUnifiedMerge
                               ( CodingStructure *&tempCS, CodingStructure *&bestCS, Partitioner &pm,       EncTestMode& encTestMode );
-  void xCheckModeSplit        ( CodingStructure*& tempCS, CodingStructure*& bestCS, Partitioner& pm, const EncTestMode& encTestMode );
-  void xCheckModeSplitInternal( CodingStructure*& tempCS, CodingStructure*& bestCS, Partitioner& pm, const EncTestMode& encTestMode, const ModeType modeTypeParent, bool& skipInterPass );
+  void xCheckModeSplit(CodingStructure*& tempCS,
+                       CodingStructure*& bestCS,
+                       Partitioner& pm,
+                       const EncTestMode& encTestMode,
+                       const CUPartitionGroup* externPartitionGroupHQ,
+                       const CUPartitionGroup* externPartitionGroupLQ);
+
+  void xCheckModeSplitInternal(CodingStructure*& tempCS,
+                               CodingStructure*& bestCS,
+                               Partitioner& pm,
+                               const EncTestMode& encTestMode,
+                               const ModeType modeTypeParent,
+                               bool& skipInterPass,
+                               const CUPartitionGroup* externPartitionGroupHQ,
+                               const CUPartitionGroup* externPartitionGroupLQ); 
+  
   void xReuseCachedResult     ( CodingStructure*& tempCS, CodingStructure*& bestCS, Partitioner& pm );
 
   void xCheckDQP              ( CodingStructure& cs, Partitioner& partitioner, bool bKeepCtx = false);
