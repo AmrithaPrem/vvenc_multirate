@@ -70,6 +70,19 @@ class MsgLog;
 
 typedef std::list<SEI*> SEIMessages;
 
+// Structure to hold CU partition info
+struct CUPartitionInfo
+{
+    int x, y, width, height;
+};
+
+// Structure to hold CTU partion info
+struct CUPartitionGroup
+{
+    int ctuAddr;
+    std::vector<CUPartitionInfo> cuPartitionsLuma;
+    std::vector<CUPartitionInfo> cuPartitionsChroma;
+};
 
 struct StopClock
 {
@@ -293,6 +306,10 @@ public:
   std::vector<uint8_t>          m_alfCtuAlternative[ MAX_NUM_COMP ];
   std::vector<std::atomic<int>>*  m_tileColsDone = nullptr;
 
+  std::map<int, CUPartitionGroup> m_frameAnalysisSaveData;         // Store analysis data per frame
+  std::map<int, CUPartitionGroup> m_frameAnalysisLoadDataHQ;       // Load HQ analysis data per frame
+  std::map<int, CUPartitionGroup> m_frameAnalysisLoadDataLQ;       // Load LQ analysis data per frame
+
   void*                         userData;
 
 public:
@@ -304,6 +321,9 @@ public:
   void            copySAO   (const Picture& src, int dstid)  { std::copy(src.m_sao[0].begin(), src.m_sao[0].end(), m_sao[dstid].begin()); }
 
   void            resizeAlfCtuBuffers( int numEntries );
+  void            saveAnalysisData(const std::string& filename);
+  void            loadAnalysisData(const std::string& filename,
+                                   std::map<int, CUPartitionGroup>& m_frameAnalysisLoadData);
 };
 
 int calcAndPrintHashStatus(const CPelUnitBuf& pic, const SEIDecodedPictureHash* pictureHashSEI, const BitDepths &bitDepths, const vvencMsgLevel msgl, MsgLog& logger );

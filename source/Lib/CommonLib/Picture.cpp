@@ -50,6 +50,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 #include <algorithm>
 #include <math.h>
+#include <fstream>
 
 //! \ingroup CommonLib
 //! \{
@@ -577,6 +578,151 @@ void Picture::resizeAlfCtuBuffers( int numEntries )
   }
 }
 
+void Picture::saveAnalysisData( const std::string& filename )
+{
+  std::ofstream fileOut( filename, std::ios::binary | std::ios::app );  // Open in append mode
+
+  if ( !fileOut.is_open() )
+  {
+    std::cerr << "Failed to open file for writing: " << filename << std::endl;
+    return;
+  }
+
+  // Write the POC for this frame
+  fileOut.write( reinterpret_cast<const char*>(&this->poc), sizeof(this->poc) );
+
+  // Prepare a buffer for writing partition group data
+  std::ostringstream buffer( std::ios::binary );
+
+  // Iterate over each CTU group in m_frameAnalysisSaveData
+  for ( const auto& entry : m_frameAnalysisSaveData )
+  {
+    int ctuAddr = entry.first;
+    const CUPartitionGroup& partitionGroup = entry.second;
+
+    // Write CTU address
+    buffer.write( reinterpret_cast<const char*>( &ctuAddr ), sizeof( ctuAddr ) );
+
+    // Write number of luma CU partitions in this CTU
+    uint32_t numLumaPartitions = static_cast<int>( partitionGroup.cuPartitionsLuma.size() );
+    buffer.write( reinterpret_cast<const char*>( &numLumaPartitions ), sizeof( numLumaPartitions ) );
+
+    // Write each CU partition info
+    for ( const CUPartitionInfo& cuInfo : partitionGroup.cuPartitionsLuma )
+    {
+      buffer.write( reinterpret_cast<const char*>( &cuInfo.x ), sizeof( cuInfo.x ) );
+      buffer.write( reinterpret_cast<const char*>( &cuInfo.y ), sizeof( cuInfo.y ) );
+      buffer.write( reinterpret_cast<const char*>( &cuInfo.width ), sizeof( cuInfo.width ) );
+      buffer.write( reinterpret_cast<const char*>( &cuInfo.height ), sizeof( cuInfo.height ) );
+    }
+
+    // Write number of chroma CU partitions in this CTU
+    uint32_t numChromaPartitions = static_cast<int>( partitionGroup.cuPartitionsChroma.size() );
+    buffer.write( reinterpret_cast<const char*>( &numChromaPartitions ), sizeof( numChromaPartitions ) );
+
+    // Write each CU partition info
+    for ( const CUPartitionInfo& cuInfo : partitionGroup.cuPartitionsChroma )
+    {
+      buffer.write( reinterpret_cast<const char*>( &cuInfo.x ), sizeof(cuInfo.x) );
+      buffer.write( reinterpret_cast<const char*>( &cuInfo.y ), sizeof(cuInfo.y) );
+      buffer.write( reinterpret_cast<const char*>( &cuInfo.width ), sizeof(cuInfo.width) );
+      buffer.write( reinterpret_cast<const char*>( &cuInfo.height ), sizeof(cuInfo.height) );
+    }
+  }
+
+  // Write the total size of frame data (size of buffer)
+  std::size_t frameDataSize = static_cast<std::size_t>( buffer.tellp() );
+  fileOut.write( reinterpret_cast<const char*>( &frameDataSize ), sizeof(frameDataSize) );
+
+  // Write the buffered partition data to the file
+  fileOut.write( buffer.str().c_str(), frameDataSize );
+  fileOut.close();
+}
+
+void Picture::loadAnalysisData( const std::string& filename,
+                                std::map<int, CUPartitionGroup>& m_frameAnalysisLoadData )
+{
+  std::ifstream fileIn( filename, std::ios::binary );
+
+  if ( !fileIn.is_open() )
+  {
+    std::cerr << "Failed to open file for reading: " << filename << std::endl;
+    return;
+  }
+
+  m_frameAnalysisLoadData.clear();
+
+  while ( fileIn )
+  {
+    int curPoc;
+    std::size_t frameDataSize;
+
+    // Read POC
+    fileIn.read( reinterpret_cast<char*>( &curPoc ), sizeof( curPoc ) );
+
+    // Read the size of the frame's data
+    fileIn.read( reinterpret_cast<char*>( &frameDataSize ), sizeof( frameDataSize ) );
+
+    if ( curPoc != poc )
+    {
+      // Skip the data for this frame if it's not the target POC
+      fileIn.seekg( frameDataSize, std::ios::cur );
+      continue;
+    }
+    // Read the data for the target POC
+    std::vector<char> frameData( frameDataSize );
+    fileIn.read( frameData.data(), frameDataSize );
+
+    // Stream to read frame data
+    std::istringstream buffer( std::string( frameData.begin(), frameData.end() ), std::ios::binary );
+
+    // Read CTU partition data
+    while ( buffer )
+    {
+      CUPartitionGroup partitionGroup;
+      int ctuAddr;
+      uint32_t numLumaPartitions, numChromaPartitions;
+
+      // Read CTU address
+      buffer.read( reinterpret_cast<char*>( &ctuAddr ), sizeof( ctuAddr ) );
+      partitionGroup.ctuAddr = ctuAddr;
+
+      // Read number of luma CU partitions
+      buffer.read(reinterpret_cast<char*>( &numLumaPartitions ), sizeof( numLumaPartitions ) );
+
+      // Read each luma CU partition info
+      for ( uint32_t i = 0; i < numLumaPartitions; ++i )
+      {
+        CUPartitionInfo cuInfo;
+        buffer.read( reinterpret_cast<char*>( &cuInfo.x ), sizeof(cuInfo.x) );
+        buffer.read( reinterpret_cast<char*>( &cuInfo.y ), sizeof(cuInfo.y) );
+        buffer.read( reinterpret_cast<char*>( &cuInfo.width ), sizeof(cuInfo.width) );
+        buffer.read( reinterpret_cast<char*>( &cuInfo.height ), sizeof(cuInfo.height) );
+        partitionGroup.cuPartitionsLuma.push_back( cuInfo );
+      }
+
+      // Read number of chroma CU partitions
+      buffer.read(reinterpret_cast<char*>(&numChromaPartitions), sizeof(numChromaPartitions));
+
+      // Read each chroma CU partition info
+      for ( uint32_t i = 0; i < numChromaPartitions; ++i )
+      {
+        CUPartitionInfo cuInfo;
+        buffer.read( reinterpret_cast<char*>( &cuInfo.x ), sizeof(cuInfo.x) );
+        buffer.read( reinterpret_cast<char*>( &cuInfo.y ), sizeof(cuInfo.y) );
+        buffer.read( reinterpret_cast<char*>( &cuInfo.width ), sizeof(cuInfo.width) );
+        buffer.read( reinterpret_cast<char*>( &cuInfo.height ), sizeof(cuInfo.height) );
+        partitionGroup.cuPartitionsChroma.push_back( cuInfo );
+      }
+
+      // Insert the partition group into the map
+      m_frameAnalysisLoadData[ctuAddr] = partitionGroup;
+    }
+    break;  // Break after reading the target POC
+  }
+
+  fileIn.close();
+}
 
 } // namespace vvenc
 

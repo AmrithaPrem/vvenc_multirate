@@ -101,6 +101,8 @@ CodingStructure::CodingStructure( XUCache& unitCache, std::mutex* mutex )
   m_motionBuf = nullptr;
 
   m_numTUs = m_numCUs = 0;
+
+  m_hasValidPartition = false;
 }
 
 void CodingStructure::destroy()
@@ -668,6 +670,8 @@ void CodingStructure::initSubStructure( CodingStructure& subStruct, const Channe
 {
   CHECK( this == &subStruct, "Trying to init self as sub-structure" );
 
+  subStruct.m_hasValidPartition = m_hasValidPartition;
+
   subStruct.parent = this;
 
   if( pOrgBuffer ) pOrgBuffer->compactResize( subArea );
@@ -848,6 +852,8 @@ void CodingStructure::useSubStructure( CodingStructure& subStruct, const Channel
 
 void CodingStructure::copyStructure( const CodingStructure& other, const ChannelType chType, const TreeType _treeType, const bool copyTUs, const bool copyRecoBuf )
 {
+  m_hasValidPartition = other.m_hasValidPartition;
+
   fracBits      = other.fracBits;
   dist          = other.dist;
   cost          = other.cost;
