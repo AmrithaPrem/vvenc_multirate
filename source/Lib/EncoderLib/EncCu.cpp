@@ -1139,8 +1139,8 @@ void EncCu::xCompressCU( CodingStructure*& tempCS,
 
       if ( ( m_pcEncCfg->m_analysisLoadMode & 1 ) && externPartitionListHQ )
       {
-          if ( !bestCS->cus.empty() )
-              tempCS->m_hasValidPartition = bestCS->m_hasValidPartition = true;
+        if ( !bestCS->cus.empty() )
+          tempCS->m_hasValidPartition = bestCS->m_hasValidPartition = true;
       }
 
       if ((m_pcEncCfg->m_IntraPeriod == 1) && (partitioner.chType == CH_C))

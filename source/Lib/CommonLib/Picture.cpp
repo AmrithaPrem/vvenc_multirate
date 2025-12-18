@@ -722,6 +722,7 @@ void Picture::loadAnalysisData( const std::string& filename,
   }
 
   fileIn.close();
+
 }
 
 } // namespace vvenc
