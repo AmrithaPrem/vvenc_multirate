@@ -680,21 +680,21 @@ void EncGOP::xEncodePicture( Picture* pic, EncPicture* picEncoder )
   {
     picEncoder->finalizePicture( *pic );
 
-    if (m_pcEncCfg->m_analysisSaveMode)
+    if ( m_pcEncCfg->m_analysisSaveMode )
     {
-        pic->saveAnalysisData(m_pcEncCfg->m_analysisSaveFile);
+      pic->saveAnalysisData( m_pcEncCfg->m_analysisSaveFile );
     }
-    if (m_pcEncCfg->m_analysisSaveMode)
+    if ( m_pcEncCfg->m_analysisSaveMode )
     {
-        pic->m_frameAnalysisSaveData.clear();
+      pic->m_frameAnalysisSaveData.clear();
     }
-    if (m_pcEncCfg->m_analysisLoadMode & 1)
+    if ( m_pcEncCfg->m_analysisLoadMode & 1 )
     {
-        pic->m_frameAnalysisLoadDataHQ.clear();
+      pic->m_frameAnalysisLoadDataHQ.clear();
     }
-    if (m_pcEncCfg->m_analysisLoadMode & 2)
+    if ( m_pcEncCfg->m_analysisLoadMode & 2 )
     {
-        pic->m_frameAnalysisLoadDataLQ.clear();
+      pic->m_frameAnalysisLoadDataLQ.clear();
     }
 
     pic->isReconstructed = true;
