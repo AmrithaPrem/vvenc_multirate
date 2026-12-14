@@ -6,9 +6,10 @@ For every sequence in --seqdir (file names like Name_1920x1080_50.yuv):
 
   1. reference encodes at the HQ and LQ QPs (default 22 and 37), saving analysis files
   2. for every test QP (default 27 and 32):
+       * a "plain" encode without multi-rate options: the baseline for rate, PSNR and time
        * a "log" encode: loads both references but does not constrain anything
-         (--analysis-load-mode 11). Its bitstream equals a plain encode, so it is also
-         the baseline for rate, PSNR and time, and it writes the per-CU comparison log.
+         (--analysis-load-mode 11) and writes the per-CU comparison log. Its bitstream equals
+         the plain encode, but writing the log takes time, so it is not used for timing.
        * one constrained encode per --modes entry (default 3 and 7) for speed / BD-rate
 
 Jobs run in parallel (--jobs) and the script can be re-run: finished encodes are skipped.
@@ -97,6 +98,8 @@ class Job:
             "-f", str( frames ), "-t", str( a.threads ), "-o", str( self.bitstream ) ]
     if self.mode == "ref":
       cmd += [ "--analysis-save-mode", "1", "--analysis-save", str( self.analysis ) ]
+    elif self.mode == "plain":
+      pass   # independent encode without any multi-rate option: timing baseline
     else:
       load_mode, extra = parse_mode( self.mode )
       cmd += [ "--analysis-load-mode", str( load_mode ), "--analysis-load-hq", str( refs[0] ), "--analysis-load-lq", str( refs[1] ) ] + extra
@@ -183,7 +186,7 @@ def main():
   for m in modes:
     parse_mode( m )   # validate before starting
   ref_jobs = { ( s["name"], qp ): Job( s, qp, "ref", args, out ) for s in seqs for qp in ( hq, lq ) }
-  dep_jobs = [ Job( s, qp, mode, args, out ) for s in seqs for qp in args.test_qps for mode in [ "log" ] + modes ]
+  dep_jobs = [ Job( s, qp, mode, args, out ) for s in seqs for qp in args.test_qps for mode in [ "plain", "log" ] + modes ]
   refs_of = lambda j: ( ref_jobs[( j.seq["name"], hq )].analysis, ref_jobs[( j.seq["name"], lq )].analysis )
 
   if args.dry_run:

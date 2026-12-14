@@ -250,13 +250,16 @@ def rd_speed( out ):
   rows = []
   for seq, g in r.groupby( "seq" ):
     refs = g[ g["mode"] == "ref" ]
-    base = pd.concat( [ refs, g[ g["mode"] == "log" ] ] ).sort_values( "qp" )
+    # plain encodes are the baseline; older runs without them fall back to the log encodes
+    # (same bitstream, but their time includes writing the comparison log)
+    base_mode = "plain" if ( g["mode"] == "plain" ).any() else "log"
+    base = pd.concat( [ refs, g[ g["mode"] == base_mode ] ] ).sort_values( "qp" )
     for mode in sorted( m for m in g["mode"].unique() if m.startswith( "m" ) ):
       test = pd.concat( [ refs, g[ g["mode"] == mode ] ] ).sort_values( "qp" )
-      tb = g[ g["mode"] == "log" ].time_s.sum()
+      tb = g[ g["mode"] == base_mode ].time_s.sum()
       tt = g[ g["mode"] == mode ].time_s.sum()
       tr = refs.time_s.sum()
-      rows.append( { "seq": seq, "mode": mode[1:],
+      rows.append( { "seq": seq, "mode": mode[1:], "time baseline": base_mode,
                      "BD-rate Y %": bd_rate( base.kbps.values, base.psnr_y.values, test.kbps.values, test.psnr_y.values ),
                      "BD-rate YUV %": bd_rate( base.kbps.values, base.psnr_yuv.values, test.kbps.values, test.psnr_yuv.values ),
                      "time saved, test rungs %": 100 * ( 1 - tt / tb ) if tb else np.nan,
@@ -374,7 +377,8 @@ def main():
         "The violation columns show how often that assumption is wrong.\n" ]
   if rd is not None and not rd.empty:
     s += [ "## Speed and BD-rate of the constrained modes\n",
-           "Baseline: the unconstrained (log-only) encodes, which are bit-identical to plain encodes. "
+           "Baseline: plain encodes without multi-rate options (column *time baseline*; older runs without plain encodes "
+           "fall back to the log-only encodes, whose time includes writing the comparison log and overstates the savings). "
            "Reference rungs are shared by both curves. Whole ladder = reference + test encodes.\n", md( rd, ".2f" ) ]
   g = tables["hq_gating_estimate"]
   s += [ "## HQ bound gating: offline estimate (P/B slices)\n",
