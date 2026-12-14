@@ -60,6 +60,7 @@ VVEncCfg::VVEncCfg()
   m_fg.m_fgcSEICompModelPresent[0] = false;
   m_fg.m_fgcSEICompModelPresent[1] = false;
   m_fg.m_fgcSEICompModelPresent[2] = false;
+  vvenc_multirate_cfg_default( &m_multiRate );
 }
 
 VVEncCfg& VVEncCfg::operator= ( const vvenc_config& extern_cfg )

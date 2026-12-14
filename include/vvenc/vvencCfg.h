@@ -927,6 +927,25 @@ VVENC_DECL int vvenc_set_param_list(vvenc_config *c, int argc, char* argv[] );
 */
 VVENC_DECL const char* vvenc_get_config_as_string( vvenc_config *cfg, vvencMsgLevel eMsgLevel );
 
+/* Multi-rate encoding (analysis sharing between encodes of the same sequence)
+  Kept outside of vvenc_config on purpose, so that the binary layout of vvenc_config (library ABI) is unchanged.
+  Set it with vvenc_encoder_set_multirate() before vvenc_encoder_open().
+*/
+typedef struct vvenc_multirate_cfg
+{
+  int                 m_saveMode;                                                        // 0: off, 1: save the analysis data of this encode
+  int                 m_loadMode;                                                        // 0: off, bit mask: 1 = HQ reference (max. split depth),
+                                                                                         //   2 = LQ reference (min. split depth), 4 = relaxed (+/-1 depth)
+  char                m_saveFile[ VVENC_MAX_STRING_LEN ];                                // analysis file to write
+  char                m_loadFileHQ[ VVENC_MAX_STRING_LEN ];                              // analysis file of a higher-quality encode
+  char                m_loadFileLQ[ VVENC_MAX_STRING_LEN ];                              // analysis file of a lower-quality encode
+}vvenc_multirate_cfg;
+
+/* vvenc_multirate_cfg_default
+  Initializes vvenc_multirate_cfg with default values (multi-rate disabled).
+*/
+VVENC_DECL void vvenc_multirate_cfg_default( vvenc_multirate_cfg *mrCfg );
+
 #ifdef __cplusplus
 }
 #endif /*__cplusplus */

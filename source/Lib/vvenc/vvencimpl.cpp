@@ -159,6 +159,10 @@ int VVEncImpl::init( vvenc_config* config )
 
   // initialize the encoder
   m_pEncLib = new EncLib ( msg );
+  if( m_multiRateCfgSet )
+  {
+    m_pEncLib->setMultiRateCfg( m_multiRateCfg );
+  }
 
 #if HANDLE_EXCEPTION
   try
@@ -249,6 +253,32 @@ int VVEncImpl::uninit()
 bool VVEncImpl::isInitialized() const
 {
   return m_bInitialized;
+}
+
+int VVEncImpl::setMultiRateCfg( const vvenc_multirate_cfg& mrCfg )
+{
+  if( m_bInitialized ){ return VVENC_ERR_INITIALIZE; }  // must be set before vvenc_encoder_open()
+
+  if( mrCfg.m_saveMode < 0 || mrCfg.m_saveMode > 1 || mrCfg.m_loadMode < 0 || mrCfg.m_loadMode > 7 )
+  {
+    m_cErrorString = "multi-rate: invalid save or load mode";
+    return VVENC_ERR_PARAMETER;
+  }
+  if( ( mrCfg.m_saveMode && !mrCfg.m_saveFile[0] ) ||
+      ( ( mrCfg.m_loadMode & 1 ) && !mrCfg.m_loadFileHQ[0] ) ||
+      ( ( mrCfg.m_loadMode & 2 ) && !mrCfg.m_loadFileLQ[0] ) )
+  {
+    m_cErrorString = "multi-rate: a file name is missing for the selected save/load mode";
+    return VVENC_ERR_PARAMETER;
+  }
+  if( mrCfg.m_loadMode && !( mrCfg.m_loadMode & 3 ) )
+  {
+    m_cErrorString = "multi-rate: load mode 4 (relaxed) needs HQ (1) and/or LQ (2), e.g. 5, 6 or 7";
+    return VVENC_ERR_PARAMETER;
+  }
+  m_multiRateCfg    = mrCfg;
+  m_multiRateCfgSet = true;
+  return VVENC_OK;
 }
 
 int VVEncImpl::setRecYUVBufferCallback( void * ctx, vvencRecYUVBufferCallback callback )

@@ -2343,7 +2343,10 @@ struct UnitTestEntry
   bool ( *fn )();
 };
 
+bool test_MultiRateAnalysis(); // MultiRateAnalysisTest.cpp
+
 static const UnitTestEntry test_suites[] = {
+    { "MultiRateAnalysis", test_MultiRateAnalysis },
 #if ENABLE_SIMD_OPT_INTRAPRED
     { "IntraPred", test_IntraPred },
 #endif

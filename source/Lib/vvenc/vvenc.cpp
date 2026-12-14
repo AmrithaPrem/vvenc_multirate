@@ -256,6 +256,16 @@ VVENC_DECL int vvenc_encoder_close(vvencEncoder *enc)
   return ret;
 }
 
+VVENC_DECL int vvenc_encoder_set_multirate( vvencEncoder *enc, const vvenc_multirate_cfg* mrCfg )
+{
+  auto e = (vvenc::VVEncImpl*)enc;
+  if (!e || !mrCfg)
+  {
+    return VVENC_ERR_INITIALIZE;
+  }
+  return e->setMultiRateCfg( *mrCfg );
+}
+
 VVENC_DECL int vvenc_encoder_set_RecYUVBufferCallback(vvencEncoder *enc, void * ctx, vvencRecYUVBufferCallback callback )
 {
   auto e = (vvenc::VVEncImpl*)enc;

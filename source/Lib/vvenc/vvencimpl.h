@@ -100,6 +100,7 @@ public:
   bool isInitialized() const;
 
   int setRecYUVBufferCallback( void *, vvencRecYUVBufferCallback );
+  int setMultiRateCfg( const vvenc_multirate_cfg& mrCfg );
 
   int encode( vvencYUVBuffer* pcYUVBuffer, vvencAccessUnit* pcAccessUnit, bool* pbEncodeDone );
 
@@ -144,6 +145,8 @@ private:
   std::string            m_cEncoderInfo;
 
   EncLib*                m_pEncLib = nullptr;
+  vvenc_multirate_cfg    m_multiRateCfg;
+  bool                   m_multiRateCfgSet = false;
 
   MsgLog                 msg;
 };

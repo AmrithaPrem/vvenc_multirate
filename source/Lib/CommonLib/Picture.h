@@ -56,6 +56,7 @@ POSSIBILITY OF SUCH DAMAGE.
 #include <deque>
 #include <chrono>
 #include <atomic>
+#include <memory>
 
 //! \ingroup CommonLib
 //! \{
@@ -69,6 +70,7 @@ class PicShared;
 class MsgLog;
 
 typedef std::list<SEI*> SEIMessages;
+struct MRPictureData;
 
 
 struct StopClock
@@ -292,6 +294,9 @@ public:
   std::vector<short>            m_alfCtbFilterIndex;
   std::vector<uint8_t>          m_alfCtuAlternative[ MAX_NUM_COMP ];
   std::vector<std::atomic<int>>*  m_tileColsDone = nullptr;
+
+  std::shared_ptr<const MRPictureData> mrRefHQ;   // multi-rate: analysis of a higher-quality encode of this picture
+  std::shared_ptr<const MRPictureData> mrRefLQ;   // multi-rate: analysis of a lower-quality encode of this picture
 
   void*                         userData;
 

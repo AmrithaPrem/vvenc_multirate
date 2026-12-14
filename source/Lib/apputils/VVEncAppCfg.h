@@ -475,6 +475,15 @@ public:
                                                                ///< values that are not arbitrary must be quoted "\"values\""
                                                                ///< e.b. "bitrate=1000000 passes=1 QpInValCb=\"17 22 34 42\"" 
   std::string  m_logoFileName;                                 ///< logo overlay file
+
+  // multi-rate encoding (passed to the encoder with vvenc_encoder_set_multirate())
+  int          m_mrSaveMode                    = 0;            ///< 1: save analysis data of this encode
+  int          m_mrLoadMode                    = 0;            ///< bit mask 1: HQ reference, 2: LQ reference, 4: relaxed bounds
+  std::string  m_mrSaveFile;                                   ///< analysis file to write
+  std::string  m_mrLoadFileHQ;                                 ///< analysis file of a higher-quality encode
+  std::string  m_mrLoadFileLQ;                                 ///< analysis file of a lower-quality encode
+
+  bool multiRateEnabled() const { return m_mrSaveMode != 0 || m_mrLoadMode != 0; }
 private:
   const bool   m_easyMode                      = false;        ///< internal state flag, if expert or easy mode
 
@@ -1201,6 +1210,18 @@ int parse( int argc, char* argv[], vvenc_config* c, std::ostream& rcOstr )
     opts.setSubSection("Film grain analysis");
     opts.addOptions()
     ("fga",                           c->m_fga,                  "Experimental: Enable film grain analysis and generate FGC SEI message ")
+    ;
+  }
+
+  {
+    opts.setSubSection("Multi-rate encoding");
+    opts.addOptions()
+    ("analysis-save-mode",            m_mrSaveMode,              "save the analysis data of this encode (0: off, 1: on)")
+    ("analysis-save",                 m_mrSaveFile,              "analysis file to write")
+    ("analysis-load-mode",            m_mrLoadMode,              "use analysis data of other encodes (bit mask, 0: off, 1: HQ reference limits the max. split depth, "
+                                                                 "2: LQ reference limits the min. split depth, 4: relaxed limits +/-1 depth; e.g. 3 = HQ+LQ)")
+    ("analysis-load-hq",              m_mrLoadFileHQ,            "analysis file of a higher-quality encode of the same sequence")
+    ("analysis-load-lq",              m_mrLoadFileLQ,            "analysis file of a lower-quality encode of the same sequence")
     ;
   }
 

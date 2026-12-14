@@ -58,11 +58,13 @@ POSSIBILITY OF SUCH DAMAGE.
 #include "EncHRD.h"
 #include "EncStage.h"
 #include "SEIFilmGrainAnalyzer.h"
+#include "MultiRateAnalysis.h"
 
 #include <vector>
 #include <list>
 #include <stdlib.h>
 #include <atomic>
+#include <memory>
 
 
 #include "Utilities/NoMallocThreadPool.h"
@@ -173,6 +175,11 @@ private:
 
   FGAnalyzer                m_fgAnalyzer;
 
+  // multi-rate analysis sharing
+  std::unique_ptr<MRAnalysisWriter> m_mrWriter;
+  std::unique_ptr<MRAnalysisReader> m_mrReader[2];          // [0]: HQ reference, [1]: LQ reference
+  std::atomic<int>          m_mrNumMissing[2];
+
 public:
   EncGOP( MsgLog& msglog );
   virtual ~EncGOP();
@@ -194,6 +201,9 @@ private:
   void xUpdateRasInit                 ( Slice* slice );
   void xProcessPictures               ( AccessUnitList& auList, PicList& doneList );
   void xEncodePicture                 ( Picture* pic, EncPicture* picEncoder );
+  void xMultiRateInit                 ();
+  void xMultiRateLoad                 ( Picture* pic );
+  void xMultiRateFinish               ( Picture* pic );
   void xOutputRecYuv                  ( const PicList& picList );
   void xReleasePictures               ( const PicList& picList, PicList& freeList );
 

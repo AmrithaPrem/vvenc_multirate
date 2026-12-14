@@ -86,6 +86,7 @@ EncLib::EncLib( MsgLog& logger )
   , m_maxNumPicShared( MAX_INT )
   , m_accessUnitOutputStarted( false )
 {
+  vvenc_multirate_cfg_default( &m_multiRateCfg );
 }
 
 EncLib::~EncLib()
@@ -111,6 +112,7 @@ void EncLib::initEncoderLib( const vvenc_config& encCfg )
 {
   // copy config parameter
   const_cast<VVEncCfg&>(m_encCfg) = encCfg;
+  const_cast<VVEncCfg&>(m_encCfg).m_multiRate = m_multiRateCfg;
 
 #if defined( REAL_TARGET_X86 ) && defined( _MSC_VER ) && _MSC_VER >= 1938 && _MSC_VER < 1939
   if( read_x86_extension_flags() >= x86_simd::AVX2 )

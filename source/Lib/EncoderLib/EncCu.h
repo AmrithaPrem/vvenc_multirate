@@ -51,6 +51,7 @@ POSSIBILITY OF SUCH DAMAGE.
 #include "InterSearch.h"
 #include "EncModeCtrl.h"
 #include "RateCtrl.h"
+#include "MultiRateAnalysis.h"
 #include "CommonLib/CommonDef.h"
 #include "CommonLib/Unit.h"
 #include "CommonLib/UnitPartitioner.h"
@@ -297,6 +298,11 @@ private:
   int                   m_MergeSimpleFlag;
   int                   m_tileIdx;
   int                   m_EDO;
+
+  // multi-rate: reference analysis of the CTU being encoded ([0]: HQ, [1]: LQ), may be null
+  const MRCtuData*      m_mrCtu[2]     = { nullptr, nullptr };
+  Area                  m_mrBypassArea;           // CU re-encoded without constraints after a failed forced split
+  int                   m_mrBypassCh   = -1;
 
   GeoComboCostList      m_comboList;
   MergeItemList         m_mergeItemList;

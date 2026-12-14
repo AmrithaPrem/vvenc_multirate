@@ -499,7 +499,12 @@ void EncCu::encodeCtu( Picture* pic, int (&prevQP)[MAX_NUM_CH], uint32_t ctuXPos
     prevQP[CH_L] = prevQP[CH_C] = slice->sliceQp; // hlm: call CU::predictQP() here!
   }
 
+  m_mrCtu[0] = pic->mrRefHQ ? &pic->mrRefHQ->ctus[ctuRsAddr] : nullptr;
+  m_mrCtu[1] = pic->mrRefLQ ? &pic->mrRefLQ->ctus[ctuRsAddr] : nullptr;
+
   xCompressCtu( cs, ctuArea, ctuRsAddr, prevQP );
+
+  m_mrCtu[0] = m_mrCtu[1] = nullptr;
 
   m_CABACEstimator->resetBits();
   m_CABACEstimator->coding_tree_unit( cs, ctuArea, prevQP, ctuRsAddr, true, true );
@@ -845,6 +850,7 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
   }
 
   m_cInterSearch.resetSavedAffineMotion();
+  bool mrSkippedNonSplit = false;
   {
     const ComprCUCtx &cuECtx      = *m_modeCtrl.comprCUCtx;
     const CodingStructure& cs     = *tempCS;
@@ -860,7 +866,18 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
     }
 
 #endif
-    if( ! isBoundary )
+    // multi-rate: split-depth bounds derived from reference encodes of the same picture
+    MRDepthDecision mrDepth;
+    if( ( m_mrCtu[0] || m_mrCtu[1] ) && !slice.isIntra() && !( m_mrBypassCh == partitioner.chType && m_mrBypassArea == lumaArea ) )
+    {
+      mrDepth = mrDecideDepth( m_mrCtu[0], m_mrCtu[1], lumaArea, partitioner.chType, partitioner.currDepth,
+                               floorLog2( sps.CTUSize ), ( m_pcEncCfg->m_multiRate.m_loadMode & MR_LOAD_RELAXED ) != 0 );
+      mrSkippedNonSplit = mrDepth.forceSplit && !isBoundary &&
+                          ( partitioner.canSplit( CU_QUAD_SPLIT, cs ) || partitioner.canSplit( CU_HORZ_SPLIT, cs ) || partitioner.canSplit( CU_VERT_SPLIT, cs ) ||
+                            partitioner.canSplit( CU_TRIH_SPLIT, cs ) || partitioner.canSplit( CU_TRIV_SPLIT, cs ) );
+    }
+
+    if( ! isBoundary && ! mrSkippedNonSplit )
     {
       if (pps.useDQP && partitioner.isSepTree (*tempCS) && isChroma (partitioner.chType))
       {
@@ -978,11 +995,13 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
     //////////////////////////////////////////////////////////////////////////
     // split modes
     EncTestMode lastTestMode;
+    // multi-rate: do not split further once a valid non-split coding exists
+    const bool mrSkipSplit = mrDepth.forceNotSplit && !isBoundary && !bestCS->cus.empty() && bestCS->cost < MAX_DOUBLE;
 
     if( cuECtx.qtBeforeBt )
     {
       EncTestMode encTestMode( { ETM_SPLIT_QT, ETO_STANDARD, qp, false } );
-      if( m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
+      if( !mrSkipSplit && m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
       {
         lastTestMode = encTestMode;
         xCheckModeSplit( tempCS, bestCS, partitioner, encTestMode );
@@ -993,7 +1012,7 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
     {
       // add split modes
       EncTestMode encTestMode( { ETM_SPLIT_BT_H, ETO_STANDARD, qp, false } );
-      if( m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
+      if( !mrSkipSplit && m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
       {
         lastTestMode = encTestMode;
         xCheckModeSplit( tempCS, bestCS, partitioner, encTestMode );
@@ -1004,7 +1023,7 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
     {
       // add split modes
       EncTestMode encTestMode( { ETM_SPLIT_BT_V, ETO_STANDARD, qp, false } );
-      if( m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
+      if( !mrSkipSplit && m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
       {
         lastTestMode = encTestMode;
         xCheckModeSplit( tempCS, bestCS, partitioner, encTestMode );
@@ -1015,7 +1034,7 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
     {
       // add split modes
       EncTestMode encTestMode( { ETM_SPLIT_TT_H, ETO_STANDARD, qp, false } );
-      if( m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
+      if( !mrSkipSplit && m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
       {
         lastTestMode = encTestMode;
         xCheckModeSplit( tempCS, bestCS, partitioner, encTestMode );
@@ -1026,7 +1045,7 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
     {
       // add split modes
       EncTestMode encTestMode( { ETM_SPLIT_TT_V, ETO_STANDARD, qp, false } );
-      if( m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
+      if( !mrSkipSplit && m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
       {
         lastTestMode = encTestMode;
         xCheckModeSplit( tempCS, bestCS, partitioner, encTestMode );
@@ -1036,7 +1055,7 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
     if( !cuECtx.qtBeforeBt )
     {
       EncTestMode encTestMode( { ETM_SPLIT_QT, ETO_STANDARD, qp, false } );
-      if( m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
+      if( !mrSkipSplit && m_modeCtrl.trySplit( encTestMode, cs, partitioner, lastTestMode ) )
       {
         lastTestMode = encTestMode;
         xCheckModeSplit( tempCS, bestCS, partitioner, encTestMode );
@@ -1047,6 +1066,15 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
   if( bestCS->cus.empty() )
   {
     m_modeCtrl.finishCULevel( partitioner );
+    if( mrSkippedNonSplit )
+    {
+      // multi-rate: the forced split found no valid coding, encode this CU again without constraints
+      m_CABACEstimator->getCtx() = m_CurrCtx->start;
+      m_mrBypassArea = lumaArea;
+      m_mrBypassCh   = partitioner.chType;
+      xCompressCU( tempCS, bestCS, partitioner );
+      m_mrBypassCh   = -1;
+    }
     return;
   }
 

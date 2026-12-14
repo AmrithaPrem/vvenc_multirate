@@ -348,6 +348,16 @@ VVENC_DECL void vvenc_vvencMCTF_default(vvencMCTF *vvencMCTF )
   memset( vvencMCTF->MCTFStrengths, 0, sizeof( vvencMCTF->MCTFStrengths ) );
 }
 
+VVENC_DECL void vvenc_multirate_cfg_default( vvenc_multirate_cfg *mrCfg )
+{
+  if( !mrCfg ) return;
+  mrCfg->m_saveMode = 0;
+  mrCfg->m_loadMode = 0;
+  memset( mrCfg->m_saveFile,   0, sizeof( mrCfg->m_saveFile ) );
+  memset( mrCfg->m_loadFileHQ, 0, sizeof( mrCfg->m_loadFileHQ ) );
+  memset( mrCfg->m_loadFileLQ, 0, sizeof( mrCfg->m_loadFileLQ ) );
+}
+
 VVENC_DECL void vvenc_config_default(vvenc_config *c )
 {
   int i = 0;

@@ -95,6 +95,7 @@ struct VVEncCfg : public vvenc_config
   vvencFG   m_fg;
   int       m_internalUsePerceptQPATempFiltISlice;
   bool      m_disableForce2ndOderFilter;
+  vvenc_multirate_cfg m_multiRate;   // multi-rate analysis sharing (set via vvenc_encoder_set_multirate)
 
 private:
   void xInitCfgMembers();

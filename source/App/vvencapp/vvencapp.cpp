@@ -234,6 +234,25 @@ int main( int argc, char* argv[] )
     return -1;
   }
 
+  if( vvencappCfg.multiRateEnabled() )
+  {
+    vvenc_multirate_cfg mrCfg;
+    vvenc_multirate_cfg_default( &mrCfg );
+    mrCfg.m_saveMode = vvencappCfg.m_mrSaveMode;
+    mrCfg.m_loadMode = vvencappCfg.m_mrLoadMode;
+    auto copyStr = []( char* dst, const std::string& src ) { strncpy( dst, src.c_str(), VVENC_MAX_STRING_LEN - 1 ); dst[VVENC_MAX_STRING_LEN - 1] = '\0'; };
+    copyStr( mrCfg.m_saveFile,   vvencappCfg.m_mrSaveFile );
+    copyStr( mrCfg.m_loadFileHQ, vvencappCfg.m_mrLoadFileHQ );
+    copyStr( mrCfg.m_loadFileLQ, vvencappCfg.m_mrLoadFileLQ );
+    int mrRet = vvenc_encoder_set_multirate( enc, &mrCfg );
+    if( 0 != mrRet )
+    {
+      printVVEncErrorMsg( "vvencapp: invalid multi-rate options", mrRet, vvenc_get_last_error( enc ) );
+      vvenc_encoder_close( enc );
+      return mrRet;
+    }
+  }
+
   int iRet = vvenc_encoder_open( enc, &vvenccfg );
   if( 0 != iRet )
   {

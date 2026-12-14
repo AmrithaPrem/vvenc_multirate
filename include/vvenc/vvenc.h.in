@@ -270,6 +270,15 @@ VVENC_DECL vvencEncoder* vvenc_encoder_create( void );
 */
 VVENC_DECL int vvenc_encoder_open( vvencEncoder*, vvenc_config* );
 
+/* vvenc_encoder_set_multirate (optional)
+  Enables saving and/or loading of multi-rate analysis data for this encoder instance.
+  \param[in]  vvencEncoder pointer to opaque handler
+  \param[in]  mrCfg multi-rate configuration (copied)
+  \retval     int if non-zero an error occurred (see ErrorCodes), otherwise the return value VVENC_OK indicates success.
+  \pre        must be called after vvenc_encoder_create() and before vvenc_encoder_open()
+*/
+VVENC_DECL int vvenc_encoder_set_multirate( vvencEncoder *, const vvenc_multirate_cfg* mrCfg );
+
 /* vvenc_encoder_close
  This method resets the encoder instance.
  This method clears the encoder and releases all internally allocated memory.

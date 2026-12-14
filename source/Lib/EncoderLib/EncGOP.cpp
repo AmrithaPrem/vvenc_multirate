@@ -149,6 +149,14 @@ EncGOP::EncGOP( MsgLog& logger )
 
 EncGOP::~EncGOP()
 {
+  for( int i = 0; i < 2; i++ )
+  {
+    if( m_mrReader[i] && m_mrNumMissing[i] > 0 )
+    {
+      msg.log( VVENC_WARNING, "multi-rate: %d picture(s) had no data in the %s reference file and were encoded without it\n", (int)m_mrNumMissing[i], i == 0 ? "HQ" : "LQ" );
+    }
+  }
+  if( m_mrWriter ) m_mrWriter->close();
   freePicList();
 
   for( auto& picEncoder : m_freePicEncoderList )
@@ -208,6 +216,8 @@ void EncGOP::init( const VVEncCfg& encCfg, const GOPCfg* gopCfg, RateCtrl& rateC
   }
   m_seiEncoder.init( encCfg, gopCfg, m_EncHRD );
   m_Reshaper.init  ( encCfg );
+
+  xMultiRateInit();
 
   const int maxPicEncoder = ( encCfg.m_maxParallelFrames ) ? encCfg.m_maxParallelFrames : 1;
   for ( int i = 0; i < maxPicEncoder; i++ )
@@ -625,6 +635,8 @@ void EncGOP::xEncodePicture( Picture* pic, EncPicture* picEncoder )
     pic->gopAdaptedQP += m_rcap.gopAdaptedQPAdj;
   }
 
+  xMultiRateLoad( pic );
+
   // compress next picture
   picEncoder->compressPicture( *pic, *this );
 
@@ -650,6 +662,7 @@ void EncGOP::xEncodePicture( Picture* pic, EncPicture* picEncoder )
   if( m_pcEncCfg->m_numThreads > 0 )
   {
     static auto finishTask = []( int, FinishTaskParam* param ) {
+      param->gopEncoder->xMultiRateFinish( param->pic );   // before finalizePicture(), which releases the CU maps
       param->picEncoder->finalizePicture( *param->pic );
       {
         std::lock_guard<std::mutex> lock( param->gopEncoder->m_gopEncMutex );
@@ -666,11 +679,87 @@ void EncGOP::xEncodePicture( Picture* pic, EncPicture* picEncoder )
   }
   else
   {
+    xMultiRateFinish( pic );   // before finalizePicture(), which releases the CU maps
     picEncoder->finalizePicture( *pic );
     pic->isReconstructed = true;
     if( pic->picApsGlobal ) pic->picApsGlobal->initalized = true;
     m_freePicEncoderList.push_back( picEncoder );
   }
+}
+
+void EncGOP::xMultiRateInit()
+{
+  m_mrWriter.reset();
+  m_mrReader[0].reset();
+  m_mrReader[1].reset();
+  m_mrNumMissing[0] = m_mrNumMissing[1] = 0;
+
+  // only the final encoding of the sequence saves or uses analysis data
+  // (not the pre-analysis encoder and not the first rate-control pass)
+  if( m_isPreAnalysis || !m_pcRateCtrl->rcIsFinalPass )
+  {
+    return;
+  }
+
+  const vvenc_multirate_cfg& mr = m_pcEncCfg->m_multiRate;
+  const MRFingerprint fp        = MRFingerprint::fromCfg( *m_pcEncCfg );
+  std::string err, info;
+
+  if( mr.m_saveMode )
+  {
+    m_mrWriter.reset( new MRAnalysisWriter );
+    if( !m_mrWriter->open( mr.m_saveFile, fp, err ) )
+    {
+      THROW( "multi-rate: " << err );
+    }
+  }
+
+  const char* files[2] = { mr.m_loadFileHQ, mr.m_loadFileLQ };
+  for( int i = 0; i < 2; i++ )
+  {
+    if( !( mr.m_loadMode & ( i == 0 ? MR_LOAD_HQ : MR_LOAD_LQ ) ) ) continue;
+    m_mrReader[i].reset( new MRAnalysisReader );
+    if( !m_mrReader[i]->open( files[i], fp, err, info ) )
+    {
+      THROW( "multi-rate: " << err );
+    }
+    if( !info.empty() )
+    {
+      msg.log( VVENC_WARNING, "multi-rate: %s: %s\n", files[i], info.c_str() );
+    }
+    msg.log( VVENC_INFO, "multi-rate: %s reference %s (%s, %d pictures)\n", i == 0 ? "HQ" : "LQ", files[i],
+             m_mrReader[i]->fingerprint().toString().c_str(), (int)m_mrReader[i]->numPictures() );
+  }
+}
+
+void EncGOP::xMultiRateLoad( Picture* pic )
+{
+  pic->mrRefHQ.reset();
+  pic->mrRefLQ.reset();
+  for( int i = 0; i < 2; i++ )
+  {
+    if( !m_mrReader[i] ) continue;
+    auto data = m_mrReader[i]->loadPicture( pic->poc, m_pcEncCfg->m_CTUSize );
+    if( data && data->ctus.size() != pic->cs->pcv->sizeInCtus )
+    {
+      data.reset();
+    }
+    if( !data )
+    {
+      m_mrNumMissing[i]++;
+    }
+    ( i == 0 ? pic->mrRefHQ : pic->mrRefLQ ) = data;
+  }
+}
+
+void EncGOP::xMultiRateFinish( Picture* pic )
+{
+  if( m_mrWriter )
+  {
+    m_mrWriter->writePicture( *mrCollectPicture( *pic ) );
+  }
+  pic->mrRefHQ.reset();
+  pic->mrRefLQ.reset();
 }
 
 void EncGOP::xOutputRecYuv( const PicList& picList )

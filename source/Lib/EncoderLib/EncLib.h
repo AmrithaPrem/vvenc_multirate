@@ -88,6 +88,7 @@ private:
 
   const VVEncCfg             m_encCfg;
   const VVEncCfg             m_orgCfg;
+  vvenc_multirate_cfg        m_multiRateCfg;
   VVEncCfg                   m_firstPassCfg;
   RateCtrl*                  m_rateCtrl;
   PreProcess*                m_preProcess;
@@ -112,6 +113,7 @@ public:
   virtual ~EncLib();
 
   void     setRecYUVBufferCallback( void* ctx, vvencRecYUVBufferCallback func );
+  void     setMultiRateCfg     ( const vvenc_multirate_cfg& mrCfg ) { m_multiRateCfg = mrCfg; }
   void     initEncoderLib      ( const vvenc_config& encCfg );
   void     initPass            ( int pass, const char* statsFName );
   void     encodePicture       ( bool flush, const vvencYUVBuffer* yuvInBuf, AccessUnitList& au, bool& isQueueEmpty );
