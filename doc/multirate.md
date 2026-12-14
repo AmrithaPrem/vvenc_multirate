@@ -71,21 +71,44 @@ Per picture: POC, slice type, slice QP, temporal layer.
 These fields are not used yet; they are the input for the next reuse levels and
 for the agreement study.
 
-## File format (version 2)
+## File format (version 3)
 
-All integers little-endian, fixed width; independent of host byte order and
-compiler struct padding.
+Header, picture framing, index and footer use fixed-width little-endian integers.
+CU records are variable length. Files of version 2 (fixed 107-byte records) can
+still be read; new files are always written as version 3.
 
 ```
-Header   "VVMR" | u32 version (2) | u32 header size | u32 CU record size (107)
+Header   "VVMR" | u32 version (3) | u32 header size | u32 record size (0 = variable)
          fingerprint: i32 width, height, CTU size, chroma format, bit depth,
                       GOP size, intra period, dual I tree, QP, target bitrate, frames
 Picture  "PICT" | u64 body size | body:
          i32 POC | u8 slice type | i8 slice QP | u8 temporal layer | u8 reserved
-         u32 #CTUs, per CTU: u16 x, u16 y, u32 #luma CUs + records, u32 #chroma CUs + records
+         u32 #CTUs, per CTU: u16 x, u16 y, then for luma and chroma tree:
+             varint #CUs, followed by the CU records
 Index    "INDX" | u32 #pictures | (i32 POC, u64 offset) per picture
 Footer   u64 index offset | "VVMREND\0"
 ```
+
+CU record (v3), varints are LEB128 (signed values zig-zag coded):
+
+| Part | Content |
+|---|---|
+| geometry | x, y relative to the CTU (varint); one byte log2 width / log2 height (0xFF escape + varint width, height) |
+| always | 1 byte channel/tree/mode type, depth, 1 byte qt/bt depth, mt depth, QP, split series, prediction mode |
+| flags | skip, MMVD skip, merge, MMVD merge, CIIP, GEO, affine, root CBF (one byte) |
+| presence | one byte: inter fields, motion vectors, intra fields, transform fields |
+| inter | field mask (varint), then the non-default fields: inter direction, reference indices, merge index, IMV, BCW, merge type, MMVD index, GEO split/merge indices, affine type, SMVD |
+| motion | control points per list (one byte), then MV pairs; 1 per used list, 2 or 3 for affine |
+| intra | field mask (one byte), then the non-zero fields: luma/chroma direction, MIP, MIP transposed, MRL, ISP, BDPCM |
+| transform | MTS, LFNST, SBT |
+
+Only fields that are valid for the CU's prediction mode are collected (e.g. no
+intra direction for inter CUs, no motion for unused reference lists). The
+CodingUnit struct keeps stale values in the other fields.
+
+Size on two 416x240 test clips (33 frames, medium preset): 59–87 KB per frame in
+v2, 13–18 KB per frame in v3 (4.5–4.9x smaller, about 24 bytes per CU). Encodes
+that load v3 files are bit-identical to encodes that load the same data as v2.
 
 Pictures are written in the order they finish encoding. The reader seeks to a
 picture through the index. If the footer is missing (encode interrupted), the
@@ -112,6 +135,6 @@ reader rebuilds the index by scanning and ignores a truncated last picture.
 ## Tests
 
 `vvenc_unit_test -t MultiRateAnalysis` covers: round trip of all fields with
-out-of-order POCs, overwrite on re-open, configuration mismatch, rejection of old
+out-of-order POCs in v3 and v2, v3 size compared to v2, overwrite on re-open, configuration mismatch, rejection of old
 files, recovery without footer and with a truncated last picture, the 4x4 lookup
 grid, and the depth-bound rules.

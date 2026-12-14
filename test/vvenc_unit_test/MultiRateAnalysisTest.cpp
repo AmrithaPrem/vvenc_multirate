@@ -115,7 +115,7 @@ void writeAll( const std::string& f, const std::vector<char>& d, size_t n )
   out.write( d.data(), n );
 }
 
-void testRoundTrip( const std::string& file )
+void testRoundTrip( const std::string& file, uint32_t version )
 {
   std::vector<MRPictureData> pics;
   const int pocs[] = { 0, 16, 8, 4, 2, 1, 3, 6, 5, 7 };          // out of order, like a random-access GOP
@@ -124,7 +124,7 @@ void testRoundTrip( const std::string& file )
   std::string err, info;
   {
     MRAnalysisWriter w;
-    MR_EXPECT( w.open( file, makeFp( 22 ), err ) );
+    MR_EXPECT( w.open( file, makeFp( 22 ), err, version ) );
     for( auto& p : pics ) w.writePicture( p );
     w.close();
   }
@@ -132,6 +132,7 @@ void testRoundTrip( const std::string& file )
   MR_EXPECT( r.open( file, makeFp( 37 ), err, info ) );        // different QP is fine
   MR_EXPECT( info.empty() );
   MR_EXPECT( r.numPictures() == pics.size() );
+  MR_EXPECT( r.version() == version );
   MR_EXPECT( r.fingerprint().qp == 22 );
   for( auto it = pics.rbegin(); it != pics.rend(); ++it )      // load in a different order than written
   {
@@ -204,6 +205,45 @@ void testMissingFooter( const std::string& file )
   }
 }
 
+// realistic records (inter CU with one MV, or intra CU) must be much smaller in v3 than in v2
+void testCompactSize( const std::string& file )
+{
+  MRPictureData pic;
+  pic.poc = 0;
+  pic.ctus.resize( 1 );
+  MRCtuData& c = pic.ctus[0];
+  for( int i = 0; i < 64; i++ )
+  {
+    MRCuRecord r;
+    r.x = ( i % 8 ) * 16; r.y = ( i / 8 ) * 16; r.w = r.h = 16;
+    r.depth = 3; r.qtDepth = 3; r.qp = 32; r.splitSeries = 0x1111;
+    if( i % 4 )
+    {
+      r.predMode = 0; r.mergeFlag = i % 2; r.interDir = 1; r.refIdx[0] = 0;
+      r.mv[0][0][0] = rnd( -64, 64 ); r.mv[0][0][1] = rnd( -64, 64 );
+    }
+    else
+    {
+      r.predMode = 1; r.intraDir[0] = rnd( 0, 66 ); r.intraDir[1] = 0;
+    }
+    c.cus[0].push_back( r );
+  }
+  c.buildGrid( CTU );
+  size_t sz[2];
+  for( uint32_t v = 2; v <= 3; v++ )
+  {
+    std::string err;
+    { MRAnalysisWriter w; w.open( file, makeFp( 22 ), err, v ); w.writePicture( pic ); }
+    sz[v - 2] = readAll( file ).size();
+    std::string info;
+    MRAnalysisReader r;
+    MR_EXPECT( r.open( file, makeFp( 22 ), err, info ) );
+    auto p = r.loadPicture( 0, CTU );
+    MR_EXPECT( p && samePicture( *p, pic ) );
+  }
+  MR_EXPECT( sz[1] * 3 < sz[0] );
+}
+
 void testGridLookup()
 {
   for( int iter = 0; iter < 50; iter++ )
@@ -272,7 +312,9 @@ bool test_MultiRateAnalysis()
 {
   g_failures = 0;
   const std::string file = "mr_unit_test.vvmr";
-  testRoundTrip( file );
+  testRoundTrip( file, 3 );
+  testRoundTrip( file, 2 );            // v2 files stay readable
+  testCompactSize( file );
   testRewriteTruncates( file );
   testIncompatible( file );
   testMissingFooter( file );

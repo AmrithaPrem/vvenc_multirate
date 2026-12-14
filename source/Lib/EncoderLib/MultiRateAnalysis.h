@@ -46,12 +46,14 @@ POSSIBILITY OF SUCH DAMAGE.
     file. Later runs of the same sequence (same resolution / CTU size / GOP structure,
     different QP or rate) read it back and use it to restrict their own search.
 
-    File layout (all integers little-endian, fixed width):
+    File layout (header/index integers little-endian, fixed width; CU data see below):
 
       FileHeader    magic "VVMR", version, header size, fingerprint of the encoder config
       Picture block (repeated, in the order pictures finish encoding):
                     magic "PICT", poc, slice type, slice QP, temporal layer, number of CTUs,
                     then per CTU: number of CU records followed by the records
+                    v2: fixed 107-byte records; v3: variable-length records (varints, CTU-relative
+                    geometry, field groups only written when they differ from their defaults)
       Index         magic "INDX", number of pictures, then (poc, byte offset) pairs
       Footer        byte offset of the index, magic "VVMREND\0"
 
@@ -80,7 +82,8 @@ namespace vvenc {
 struct Picture;
 struct VVEncCfg;
 
-static constexpr uint32_t MR_FORMAT_VERSION = 2;
+static constexpr uint32_t MR_FORMAT_VERSION     = 3;   // written by default: compact, variable-length CU records
+static constexpr uint32_t MR_FORMAT_VERSION_MIN = 2;   // oldest version that can still be read
 
 // load mode bits (vvenc_multirate_cfg::m_loadMode)
 enum MRLoadModeBits
@@ -181,7 +184,7 @@ class MRAnalysisWriter
 {
 public:
   ~MRAnalysisWriter();
-  bool open( const std::string& filename, const MRFingerprint& fp, std::string& err );
+  bool open( const std::string& filename, const MRFingerprint& fp, std::string& err, uint32_t version = MR_FORMAT_VERSION );
   // thread-safe; pictures may arrive in any order
   void writePicture( const MRPictureData& pic );
   void close();                                     // writes index + footer
@@ -191,6 +194,7 @@ private:
   std::ofstream                 m_file;
   std::mutex                    m_mutex;
   std::vector<std::pair<int32_t, uint64_t>> m_index;
+  uint32_t                      m_version = MR_FORMAT_VERSION;
 };
 
 class MRAnalysisReader
@@ -201,6 +205,7 @@ public:
   std::shared_ptr<const MRPictureData> loadPicture( int poc, int ctuSize );
   const MRFingerprint& fingerprint() const { return m_fp; }
   size_t numPictures() const { return m_index.size(); }
+  uint32_t version() const { return m_version; }
 
 private:
   bool xReadIndexFromFooter();
@@ -212,6 +217,7 @@ private:
   uint64_t                      m_dataStart = 0;
   uint64_t                      m_dataEnd   = 0;
   MRFingerprint                 m_fp;
+  uint32_t                      m_version = 0;
 };
 
 // ====================================================================================================================

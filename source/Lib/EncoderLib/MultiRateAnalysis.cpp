@@ -79,6 +79,12 @@ public:
     for( size_t i = 0; i < sizeof( T ); i++ ) { m_buf.push_back( static_cast<char>( ( u >> ( 8 * i ) ) & 0xFF ) ); }
   }
   void putBytes( const char* p, size_t n ) { m_buf.insert( m_buf.end(), p, p + n ); }
+  void putUV( uint64_t v )                                    // unsigned LEB128
+  {
+    while( v >= 0x80 ) { m_buf.push_back( static_cast<char>( ( v & 0x7F ) | 0x80 ) ); v >>= 7; }
+    m_buf.push_back( static_cast<char>( v ) );
+  }
+  void putSV( int64_t v ) { putUV( ( static_cast<uint64_t>( v ) << 1 ) ^ static_cast<uint64_t>( v >> 63 ) ); }   // zig-zag
   const std::vector<char>& data() const { return m_buf; }
   size_t size() const { return m_buf.size(); }
 private:
@@ -105,6 +111,20 @@ public:
     if( m_pos + n > m_n ) { m_ok = false; return false; }
     memcpy( dst, m_p + m_pos, n ); m_pos += n; return true;
   }
+  uint64_t getUV()
+  {
+    uint64_t v = 0;
+    for( int shift = 0; shift < 64; shift += 7 )
+    {
+      if( m_pos >= m_n ) { m_ok = false; return 0; }
+      const uint8_t b = static_cast<uint8_t>( m_p[m_pos++] );
+      v |= static_cast<uint64_t>( b & 0x7F ) << shift;
+      if( !( b & 0x80 ) ) return v;
+    }
+    m_ok = false;
+    return 0;
+  }
+  int64_t getSV() { const uint64_t u = getUV(); return static_cast<int64_t>( u >> 1 ) ^ -static_cast<int64_t>( u & 1 ); }
   bool ok() const { return m_ok; }
   size_t pos() const { return m_pos; }
 private:
@@ -163,6 +183,140 @@ MRCuRecord getCu( ByteReader& br )
   return r;
 }
 
+// ---------------------------------------------------------------------------------------------
+// v3: compact, lossless record coding
+//   geometry   : x,y relative to the CTU (varint), log2 width/height in one byte (0xFF escape for
+//                non power-of-two sizes, followed by varint width/height)
+//   always     : chType|treeType|modeType, depth, qtDepth|btDepth, mtDepth, qp, splitSeries, predMode,
+//                flag byte, presence byte
+//   presence 1 : merge/inter side info + reference indices (field mask, then the non-default fields as varints)
+//   presence 2 : motion vectors (per list: number of control points, then zig-zag varint pairs)
+//   presence 4 : intra fields (field mask, then the non-zero fields)
+//   presence 8 : transform fields
+// ---------------------------------------------------------------------------------------------
+enum : uint8_t { P_INTER = 1, P_MV = 2, P_INTRA = 4, P_TRAFO = 8 };
+
+int numCtrlPts( const MRCuRecord& r, int l )
+{
+  for( int c = 2; c >= 0; c-- ) if( r.mv[l][c][0] || r.mv[l][c][1] ) return c + 1;
+  return 0;
+}
+
+bool isPow2( int v ) { return v > 0 && ( v & ( v - 1 ) ) == 0; }
+
+void putCuV3( ByteWriter& bw, const MRCuRecord& r, int ctuX, int ctuY )
+{
+  bw.putSV( (int)r.x - ctuX );
+  bw.putSV( (int)r.y - ctuY );
+  if( isPow2( r.w ) && isPow2( r.h ) && r.w <= ( 1 << 14 ) && r.h <= ( 1 << 14 ) )
+  {
+    bw.put( static_cast<uint8_t>( floorLog2( (int)r.w ) | ( floorLog2( (int)r.h ) << 4 ) ) );
+  }
+  else
+  {
+    bw.put( uint8_t( 0xFF ) ); bw.putUV( r.w ); bw.putUV( r.h );
+  }
+  bw.put( static_cast<uint8_t>( ( r.chType & 3 ) | ( ( r.treeType & 3 ) << 2 ) | ( ( r.modeType & 3 ) << 4 ) ) );
+  bw.putUV( r.depth );
+  bw.put( static_cast<uint8_t>( ( r.qtDepth & 15 ) | ( ( r.btDepth & 15 ) << 4 ) ) );
+  bw.putUV( r.mtDepth );
+  bw.putSV( r.qp );
+  bw.putUV( r.splitSeries );
+  bw.put( r.predMode );
+  bw.put( static_cast<uint8_t>( ( r.skip ? 1 : 0 ) | ( r.mmvdSkip ? 2 : 0 ) | ( r.mergeFlag ? 4 : 0 ) | ( r.mmvdMergeFlag ? 8 : 0 ) |
+                                ( r.ciip ? 16 : 0 ) | ( r.geo ? 32 : 0 ) | ( r.affine ? 64 : 0 ) | ( r.rootCbf ? 128 : 0 ) ) );
+
+  const bool hasInter = r.mergeIdx || r.mergeType || r.mmvdMergeIdx || r.geoSplitDir || r.geoMergeIdx[0] || r.geoMergeIdx[1] ||
+                        r.affineType || r.imv || r.bcwIdx || r.smvdMode || r.interDir || r.refIdx[0] != -1 || r.refIdx[1] != -1;
+  const int  nCp[2]   = { numCtrlPts( r, 0 ), numCtrlPts( r, 1 ) };
+  const bool hasMv    = nCp[0] || nCp[1];
+  const bool hasIntra = r.intraDir[0] || r.intraDir[1] || r.mipFlag || r.mipTransposed || r.multiRefIdx || r.ispMode || r.bdpcm[0] || r.bdpcm[1];
+  const bool hasTrafo = r.mtsFlag || r.lfnstIdx || r.sbtInfo;
+  bw.put( static_cast<uint8_t>( ( hasInter ? P_INTER : 0 ) | ( hasMv ? P_MV : 0 ) | ( hasIntra ? P_INTRA : 0 ) | ( hasTrafo ? P_TRAFO : 0 ) ) );
+
+  if( hasInter )
+  {
+    const int64_t v[13] = { r.interDir, r.refIdx[0] + 1, r.refIdx[1] + 1, r.mergeIdx, r.imv, r.bcwIdx, r.mergeType, r.mmvdMergeIdx,
+                            r.geoSplitDir, r.geoMergeIdx[0], r.geoMergeIdx[1], r.affineType, r.smvdMode };
+    uint32_t mask = 0;
+    for( int i = 0; i < 13; i++ ) if( v[i] ) mask |= 1u << i;
+    bw.putUV( mask );
+    for( int i = 0; i < 13; i++ ) if( v[i] ) bw.putSV( v[i] );
+  }
+  if( hasMv )
+  {
+    bw.put( static_cast<uint8_t>( nCp[0] | ( nCp[1] << 2 ) ) );
+    for( int l = 0; l < 2; l++ ) for( int c = 0; c < nCp[l]; c++ ) { bw.putSV( r.mv[l][c][0] ); bw.putSV( r.mv[l][c][1] ); }
+  }
+  if( hasIntra )
+  {
+    const uint8_t v[8] = { r.intraDir[0], r.intraDir[1], r.mipFlag, r.mipTransposed, r.multiRefIdx, r.ispMode, r.bdpcm[0], r.bdpcm[1] };
+    uint8_t mask = 0;
+    for( int i = 0; i < 8; i++ ) if( v[i] ) mask |= 1u << i;
+    bw.put( mask );
+    for( int i = 0; i < 8; i++ ) if( v[i] ) bw.put( v[i] );
+  }
+  if( hasTrafo )
+  {
+    bw.put( r.mtsFlag ); bw.put( r.lfnstIdx ); bw.put( r.sbtInfo );
+  }
+}
+
+MRCuRecord getCuV3( ByteReader& br, int ctuX, int ctuY )
+{
+  MRCuRecord r;
+  r.x = static_cast<uint16_t>( ctuX + br.getSV() );
+  r.y = static_cast<uint16_t>( ctuY + br.getSV() );
+  const uint8_t sz = br.get<uint8_t>();
+  if( sz == 0xFF ) { r.w = static_cast<uint16_t>( br.getUV() ); r.h = static_cast<uint16_t>( br.getUV() ); }
+  else             { r.w = static_cast<uint16_t>( 1 << ( sz & 15 ) ); r.h = static_cast<uint16_t>( 1 << ( sz >> 4 ) ); }
+  const uint8_t types = br.get<uint8_t>();
+  r.chType = types & 3; r.treeType = ( types >> 2 ) & 3; r.modeType = ( types >> 4 ) & 3;
+  r.depth = static_cast<uint8_t>( br.getUV() );
+  const uint8_t qb = br.get<uint8_t>();
+  r.qtDepth = qb & 15; r.btDepth = qb >> 4;
+  r.mtDepth = static_cast<uint8_t>( br.getUV() );
+  r.qp = static_cast<int8_t>( br.getSV() );
+  r.splitSeries = br.getUV();
+  r.predMode = br.get<uint8_t>();
+  const uint8_t f = br.get<uint8_t>();
+  r.skip = f & 1; r.mmvdSkip = ( f >> 1 ) & 1; r.mergeFlag = ( f >> 2 ) & 1; r.mmvdMergeFlag = ( f >> 3 ) & 1;
+  r.ciip = ( f >> 4 ) & 1; r.geo = ( f >> 5 ) & 1; r.affine = ( f >> 6 ) & 1; r.rootCbf = ( f >> 7 ) & 1;
+  const uint8_t p = br.get<uint8_t>();
+
+  if( p & P_INTER )
+  {
+    const uint64_t mask = br.getUV();
+    int64_t v[13] = {};
+    for( int i = 0; i < 13; i++ ) if( mask & ( 1u << i ) ) v[i] = br.getSV();
+    r.interDir = (uint8_t)v[0]; r.refIdx[0] = (int16_t)( v[1] - 1 ); r.refIdx[1] = (int16_t)( v[2] - 1 );
+    r.mergeIdx = (uint8_t)v[3]; r.imv = (uint8_t)v[4]; r.bcwIdx = (uint8_t)v[5]; r.mergeType = (uint8_t)v[6]; r.mmvdMergeIdx = (uint8_t)v[7];
+    r.geoSplitDir = (uint8_t)v[8]; r.geoMergeIdx[0] = (int8_t)v[9]; r.geoMergeIdx[1] = (int8_t)v[10]; r.affineType = (uint8_t)v[11]; r.smvdMode = (uint8_t)v[12];
+  }
+  if( p & P_MV )
+  {
+    const uint8_t n = br.get<uint8_t>();
+    const int nCp[2] = { std::min( 3, n & 3 ), std::min( 3, ( n >> 2 ) & 3 ) };
+    for( int l = 0; l < 2; l++ ) for( int c = 0; c < nCp[l]; c++ )
+    {
+      r.mv[l][c][0] = static_cast<int32_t>( br.getSV() ); r.mv[l][c][1] = static_cast<int32_t>( br.getSV() );
+    }
+  }
+  if( p & P_INTRA )
+  {
+    const uint8_t mask = br.get<uint8_t>();
+    uint8_t v[8] = {};
+    for( int i = 0; i < 8; i++ ) if( mask & ( 1u << i ) ) v[i] = br.get<uint8_t>();
+    r.intraDir[0] = v[0]; r.intraDir[1] = v[1]; r.mipFlag = v[2]; r.mipTransposed = v[3];
+    r.multiRefIdx = v[4]; r.ispMode = v[5]; r.bdpcm[0] = v[6]; r.bdpcm[1] = v[7];
+  }
+  if( p & P_TRAFO )
+  {
+    r.mtsFlag = br.get<uint8_t>(); r.lfnstIdx = br.get<uint8_t>(); r.sbtInfo = br.get<uint8_t>();
+  }
+  return r;
+}
+
 void putFingerprint( ByteWriter& bw, const MRFingerprint& f )
 {
   bw.put( f.width ); bw.put( f.height ); bw.put( f.ctuSize ); bw.put( f.chromaFormat ); bw.put( f.bitDepth );
@@ -179,7 +333,7 @@ MRFingerprint getFingerprint( ByteReader& br )
   return f;
 }
 
-void serializePicture( ByteWriter& bw, const MRPictureData& pic )
+void serializePicture( ByteWriter& bw, const MRPictureData& pic, uint32_t version )
 {
   ByteWriter body;
   body.put( pic.poc ); body.put( pic.sliceType ); body.put( pic.sliceQp ); body.put( pic.tLayer ); body.put( uint8_t( 0 ) );
@@ -189,8 +343,16 @@ void serializePicture( ByteWriter& bw, const MRPictureData& pic )
     body.put( static_cast<uint16_t>( ctu.ctuX ) ); body.put( static_cast<uint16_t>( ctu.ctuY ) );
     for( int ch = 0; ch < MAX_NUM_CH; ch++ )
     {
-      body.put( static_cast<uint32_t>( ctu.cus[ch].size() ) );
-      for( const auto& cu : ctu.cus[ch] ) putCu( body, cu );
+      if( version >= 3 )
+      {
+        body.putUV( ctu.cus[ch].size() );
+        for( const auto& cu : ctu.cus[ch] ) putCuV3( body, cu, ctu.ctuX, ctu.ctuY );
+      }
+      else
+      {
+        body.put( static_cast<uint32_t>( ctu.cus[ch].size() ) );
+        for( const auto& cu : ctu.cus[ch] ) putCu( body, cu );
+      }
     }
   }
   bw.putBytes( PIC_MAGIC, 4 );
@@ -198,7 +360,7 @@ void serializePicture( ByteWriter& bw, const MRPictureData& pic )
   bw.putBytes( body.data().data(), body.size() );
 }
 
-bool deserializePictureBody( const std::vector<char>& buf, int ctuSize, MRPictureData& pic )
+bool deserializePictureBody( const std::vector<char>& buf, int ctuSize, uint32_t version, MRPictureData& pic )
 {
   ByteReader br( buf.data(), buf.size() );
   pic.poc = br.get<int32_t>(); pic.sliceType = br.get<uint8_t>(); pic.sliceQp = br.get<int8_t>(); pic.tLayer = br.get<uint8_t>(); br.get<uint8_t>();
@@ -210,10 +372,20 @@ bool deserializePictureBody( const std::vector<char>& buf, int ctuSize, MRPictur
     ctu.ctuX = br.get<uint16_t>(); ctu.ctuY = br.get<uint16_t>();
     for( int ch = 0; ch < MAX_NUM_CH; ch++ )
     {
-      const uint32_t n = br.get<uint32_t>();
-      if( !br.ok() || n * MRCuRecord::SERIALIZED_SIZE > buf.size() ) return false;
-      ctu.cus[ch].reserve( n );
-      for( uint32_t i = 0; i < n; i++ ) ctu.cus[ch].push_back( getCu( br ) );
+      if( version >= 3 )
+      {
+        const uint64_t n = br.getUV();
+        if( !br.ok() || n > buf.size() ) return false;      // every record takes at least one byte
+        ctu.cus[ch].reserve( n );
+        for( uint64_t i = 0; i < n && br.ok(); i++ ) ctu.cus[ch].push_back( getCuV3( br, ctu.ctuX, ctu.ctuY ) );
+      }
+      else
+      {
+        const uint32_t n = br.get<uint32_t>();
+        if( !br.ok() || (uint64_t)n * MRCuRecord::SERIALIZED_SIZE > buf.size() ) return false;
+        ctu.cus[ch].reserve( n );
+        for( uint32_t i = 0; i < n; i++ ) ctu.cus[ch].push_back( getCu( br ) );
+      }
     }
     if( !br.ok() ) return false;
     ctu.buildGrid( ctuSize );
@@ -312,8 +484,14 @@ MRAnalysisWriter::~MRAnalysisWriter()
   close();
 }
 
-bool MRAnalysisWriter::open( const std::string& filename, const MRFingerprint& fp, std::string& err )
+bool MRAnalysisWriter::open( const std::string& filename, const MRFingerprint& fp, std::string& err, uint32_t version )
 {
+  if( version < MR_FORMAT_VERSION_MIN || version > MR_FORMAT_VERSION )
+  {
+    err = "unsupported multi-rate analysis format version " + std::to_string( version );
+    return false;
+  }
+  m_version = version;
   // truncate: a re-run must never mix old and new data
   m_file.open( filename, std::ios::binary | std::ios::out | std::ios::trunc );
   if( !m_file.is_open() )
@@ -326,9 +504,9 @@ bool MRAnalysisWriter::open( const std::string& filename, const MRFingerprint& f
 
   ByteWriter bw;
   bw.putBytes( FILE_MAGIC, 4 );
-  bw.put( MR_FORMAT_VERSION );
+  bw.put( m_version );
   bw.put( static_cast<uint32_t>( 4 + 4 + 4 + 4 + fpBytes.size() ) );   // total header size
-  bw.put( static_cast<uint32_t>( MRCuRecord::SERIALIZED_SIZE ) );
+  bw.put( static_cast<uint32_t>( m_version >= 3 ? 0 : MRCuRecord::SERIALIZED_SIZE ) );   // 0: variable-length records
   bw.putBytes( fpBytes.data().data(), fpBytes.size() );
   m_file.write( bw.data().data(), bw.size() );
   m_index.clear();
@@ -338,7 +516,7 @@ bool MRAnalysisWriter::open( const std::string& filename, const MRFingerprint& f
 void MRAnalysisWriter::writePicture( const MRPictureData& pic )
 {
   ByteWriter bw;
-  serializePicture( bw, pic );
+  serializePicture( bw, pic, m_version );
 
   std::lock_guard<std::mutex> lock( m_mutex );
   if( !m_file.is_open() ) return;
@@ -388,7 +566,8 @@ bool MRAnalysisReader::open( const std::string& filename, const MRFingerprint& e
   const uint32_t version    = hr.get<uint32_t>();
   const uint32_t headerSize = hr.get<uint32_t>();
   const uint32_t recSize    = hr.get<uint32_t>();
-  if( version != MR_FORMAT_VERSION || recSize != MRCuRecord::SERIALIZED_SIZE || headerSize < 16 || headerSize > fileSize )
+  const bool recSizeOk = version >= 3 ? recSize == 0 : recSize == MRCuRecord::SERIALIZED_SIZE;
+  if( version < MR_FORMAT_VERSION_MIN || version > MR_FORMAT_VERSION || !recSizeOk || headerSize < 16 || headerSize > fileSize )
   {
     err = filename + ": unsupported analysis file version " + std::to_string( version );
     return false;
@@ -409,6 +588,7 @@ bool MRAnalysisReader::open( const std::string& filename, const MRFingerprint& e
     return false;
   }
 
+  m_version   = version;
   m_dataStart = headerSize;
   m_dataEnd   = fileSize;
   if( !xReadIndexFromFooter() )
@@ -492,7 +672,7 @@ std::shared_ptr<const MRPictureData> MRAnalysisReader::loadPicture( int poc, int
   }
 
   auto pic = std::make_shared<MRPictureData>();
-  if( !deserializePictureBody( body, ctuSize, *pic ) || pic->poc != poc ) return nullptr;
+  if( !deserializePictureBody( body, ctuSize, m_version, *pic ) || pic->poc != poc ) return nullptr;
   return pic;
 }
 
@@ -510,46 +690,66 @@ static MRCuRecord mrMakeRecord( const CodingUnit& cu, const Area& lumaArea )
   r.splitSeries = cu.splitSeries;
 
   r.predMode      = (uint8_t)cu.predMode;
-  r.skip          = cu.skip;
-  r.mmvdSkip      = cu.mmvdSkip;
-  r.mergeFlag     = cu.mergeFlag;
-  r.mmvdMergeFlag = cu.mmvdMergeFlag;
-  r.ciip          = cu.ciip;
-  r.geo           = cu.geo;
-  r.affine        = cu.affine;
-  r.mergeIdx      = cu.mergeIdx;
-  r.mergeType     = (uint8_t)cu.mergeType;
-  r.mmvdMergeIdx  = cu.mmvdMergeIdx.val;
-  r.geoSplitDir   = cu.geoSplitDir;
-  r.geoMergeIdx[0]= cu.geoMergeIdx[0];
-  r.geoMergeIdx[1]= cu.geoMergeIdx[1];
-  r.affineType    = cu.affineType;
-  r.imv           = cu.imv;
-  r.bcwIdx        = cu.BcwIdx;
-  r.smvdMode      = cu.smvdMode;
-  r.interDir      = cu.interDir;
-  if( CU::isInter( cu ) )
+  r.rootCbf       = cu.rootCbf;
+
+  // Only copy the fields that are valid for the CU's prediction mode: the CodingUnit struct keeps
+  // stale values in the others, which would cost space and mislead any later reuse.
+  const bool isInter = CU::isInter( cu );
+  const bool isIbc   = CU::isIBC( cu );
+  if( isInter || isIbc )
   {
+    r.skip          = cu.skip;
+    r.mergeFlag     = cu.mergeFlag;
+    r.mergeIdx      = cu.mergeIdx;
+    r.mergeType     = (uint8_t)cu.mergeType;
+    r.interDir      = cu.interDir;
+    r.imv           = cu.imv;
+  }
+  if( isInter )
+  {
+    r.mmvdSkip      = cu.mmvdSkip;
+    r.mmvdMergeFlag = cu.mmvdMergeFlag;
+    r.mmvdMergeIdx  = cu.mmvdMergeFlag || cu.mmvdSkip ? cu.mmvdMergeIdx.val : 0;
+    r.ciip          = cu.ciip;
+    r.geo           = cu.geo;
+    if( cu.geo )
+    {
+      r.geoSplitDir    = cu.geoSplitDir;
+      r.geoMergeIdx[0] = cu.geoMergeIdx[0];
+      r.geoMergeIdx[1] = cu.geoMergeIdx[1];
+    }
+    r.affine        = cu.affine;
+    r.affineType    = cu.affine ? cu.affineType : 0;
+    r.bcwIdx        = cu.BcwIdx;
+    r.smvdMode      = cu.smvdMode;
+    const int numCp = cu.affine ? ( cu.affineType ? 3 : 2 ) : 1;   // affineType 1: 6-parameter model
     for( int l = 0; l < 2; l++ )
     {
+      if( !( cu.interDir & ( 1 << l ) ) ) continue;                   // list not used
       r.refIdx[l] = cu.refIdx[l];
-      for( int c = 0; c < 3; c++ ) { r.mv[l][c][0] = cu.mv[l][c].hor; r.mv[l][c][1] = cu.mv[l][c].ver; }
+      for( int c = 0; c < numCp; c++ ) { r.mv[l][c][0] = cu.mv[l][c].hor; r.mv[l][c][1] = cu.mv[l][c].ver; }
     }
   }
-
-  r.intraDir[0]    = cu.intraDir[CH_L];
-  r.intraDir[1]    = cu.intraDir[CH_C];
-  r.mipFlag        = cu.mipFlag;
-  r.mipTransposed  = cu.mipTransposedFlag;
-  r.multiRefIdx    = cu.multiRefIdx;
-  r.ispMode        = cu.ispMode;
-  r.bdpcm[0]       = cu.bdpcmM[CH_L];
-  r.bdpcm[1]       = cu.bdpcmM[CH_C];
+  else if( isIbc )
+  {
+    r.mv[0][0][0] = cu.mv[0][0].hor;
+    r.mv[0][0][1] = cu.mv[0][0].ver;
+  }
+  else // intra
+  {
+    r.intraDir[0]    = cu.intraDir[CH_L];
+    r.intraDir[1]    = cu.intraDir[CH_C];
+    r.mipFlag        = cu.mipFlag;
+    r.mipTransposed  = cu.mipFlag ? cu.mipTransposedFlag : 0;
+    r.multiRefIdx    = cu.multiRefIdx;
+    r.ispMode        = cu.ispMode;
+    r.bdpcm[0]       = cu.bdpcmM[CH_L];
+    r.bdpcm[1]       = cu.bdpcmM[CH_C];
+  }
 
   r.mtsFlag  = cu.mtsFlag;
   r.lfnstIdx = cu.lfnstIdx;
   r.sbtInfo  = cu.sbtInfo;
-  r.rootCbf  = cu.rootCbf;
   return r;
 }
 
