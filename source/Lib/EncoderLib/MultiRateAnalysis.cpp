@@ -288,7 +288,7 @@ MRCuRecord getCuV3( ByteReader& br, int ctuX, int ctuY )
   {
     const uint64_t mask = br.getUV();
     int64_t v[13] = {};
-    for( int i = 0; i < 13; i++ ) if( mask & ( 1u << i ) ) v[i] = br.getSV();
+    for( int i = 0; i < 13; i++ ) if( ( mask >> i ) & 1 ) v[i] = br.getSV();
     r.interDir = (uint8_t)v[0]; r.refIdx[0] = (int16_t)( v[1] - 1 ); r.refIdx[1] = (int16_t)( v[2] - 1 );
     r.mergeIdx = (uint8_t)v[3]; r.imv = (uint8_t)v[4]; r.bcwIdx = (uint8_t)v[5]; r.mergeType = (uint8_t)v[6]; r.mmvdMergeIdx = (uint8_t)v[7];
     r.geoSplitDir = (uint8_t)v[8]; r.geoMergeIdx[0] = (int8_t)v[9]; r.geoMergeIdx[1] = (int8_t)v[10]; r.affineType = (uint8_t)v[11]; r.smvdMode = (uint8_t)v[12];
@@ -306,7 +306,7 @@ MRCuRecord getCuV3( ByteReader& br, int ctuX, int ctuY )
   {
     const uint8_t mask = br.get<uint8_t>();
     uint8_t v[8] = {};
-    for( int i = 0; i < 8; i++ ) if( mask & ( 1u << i ) ) v[i] = br.get<uint8_t>();
+    for( int i = 0; i < 8; i++ ) if( ( mask >> i ) & 1 ) v[i] = br.get<uint8_t>();
     r.intraDir[0] = v[0]; r.intraDir[1] = v[1]; r.mipFlag = v[2]; r.mipTransposed = v[3];
     r.multiRefIdx = v[4]; r.ispMode = v[5]; r.bdpcm[0] = v[6]; r.bdpcm[1] = v[7];
   }
