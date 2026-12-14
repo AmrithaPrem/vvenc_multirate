@@ -177,6 +177,17 @@ def main():
   seqs = find_sequences( args.seqdir, args.bitdepth, set( args.seqs or [] ) )
   if not seqs:
     sys.exit( "no sequences found" )
+  # all output files are keyed by the sequence name: sequences that share a name at different
+  # resolutions (e.g. RaceHorses in classes C and D) get the resolution appended
+  counts = {}
+  for s in seqs:
+    counts[s["name"]] = counts.get( s["name"], 0 ) + 1
+  for s in seqs:
+    if counts[s["name"]] > 1:
+      s["name"] = f"{s['name']}_{s['w']}x{s['h']}"
+  names = [ s["name"] for s in seqs ]
+  if len( set( names ) ) != len( names ):
+    sys.exit( "two sequence files map to the same name: " + ", ".join( sorted( n for n in names if names.count( n ) > 1 ) ) )
   print( f"encoder: {args.encoder}" )
   for s in seqs:
     print( f"  {s['name']}: {s['w']}x{s['h']} {s['fps']} fps, {s['bd']} bit, {min( args.frames, s['frames_available'] )} of {s['frames_available']} frames" )
