@@ -77,7 +77,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 namespace vvenc {
 
-class Picture;
+struct Picture;
 struct VVEncCfg;
 
 static constexpr uint32_t MR_FORMAT_VERSION = 2;

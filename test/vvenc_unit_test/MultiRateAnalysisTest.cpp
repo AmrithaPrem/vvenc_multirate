@@ -7,6 +7,7 @@ Same license as the rest of VVenC (Clear BSD), see LICENSE.txt.
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <iterator>
