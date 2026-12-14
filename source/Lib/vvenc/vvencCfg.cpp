@@ -706,17 +706,8 @@ VVENC_DECL void vvenc_config_default(vvenc_config *c )
 
   c->m_fga                                     = false;
 
-
-  memset(c->m_reservedInt8, 0, sizeof(c->m_reservedInt8));
-
-  memset(c->m_analysisSaveFile, '\0', sizeof(c->m_analysisSaveFile));
-  c->m_analysisSaveMode = 0;
-  memset(c->m_analysisLoadFileHQ, '\0', sizeof(c->m_analysisLoadFileHQ));
-  memset(c->m_analysisLoadFileLQ, '\0', sizeof(c->m_analysisLoadFileLQ));
-  c->m_analysisLoadMode = 0;
-
-  memset(c->m_reservedInt, 0, sizeof(c->m_reservedInt));
-  memset(c->m_reservedDouble, 0, sizeof(c->m_reservedDouble));
+  memset( c->m_reservedInt8, 0, sizeof(c->m_reservedInt8) );
+  memset( c->m_reservedDouble, 0, sizeof(c->m_reservedDouble) );
 
   // init default preset
   vvenc_init_preset( c, vvencPresetMode::VVENC_MEDIUM );
@@ -3275,24 +3266,7 @@ VVENC_DECL const char* vvenc_get_config_as_string( vvenc_config *c, vvencMsgLeve
     }
     css << loglvl << "Cost function                          : " << getCostFunctionStr( c->m_costMode ) << "\n";
     css << loglvl << "Film grain analysis                    : " << (int)c->m_fga << "\n";
-    if (c->m_analysisSaveMode)
-    {
-        css << loglvl << "Multi-rate encoding: Save file         : " << c->m_analysisSaveFile << "\n";
-        css << loglvl << "Multi-rate encoding: Save mode         : " << (int)c->m_analysisSaveMode << "\n";
     }
-    if (c->m_analysisLoadMode)
-    {
-        css << loglvl << "Multi-rate encoding: Load mode         : " << (int)c->m_analysisLoadMode << "\n";
-        if (c->m_analysisLoadMode & 1)
-        {
-            css << loglvl << "Multi-rate encoding: Load HQ file      : " << c->m_analysisLoadFileHQ << "\n";
-        }
-        if (c->m_analysisLoadMode & 2)
-        {
-            css << loglvl << "Multi-rate encoding: Load LQ file      : " << c->m_analysisLoadFileLQ << "\n";
-        }
-    }
-  }
 
   if( eMsgLevel >= VVENC_VERBOSE )
   {    

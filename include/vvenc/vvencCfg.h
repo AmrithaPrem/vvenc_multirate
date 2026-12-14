@@ -786,15 +786,6 @@ typedef struct vvenc_config
   int8_t              m_numParallelGOPs;
 
   int8_t              m_reservedInt8[3];
-
-  char                m_analysisSaveFile[VVENC_MAX_STRING_LEN];                          // Filename to store CTU partitioning data.
-  int8_t              m_analysisSaveMode;                                                // Analysis save mode (level of information stored in the file)
-  char                m_analysisLoadFileHQ[VVENC_MAX_STRING_LEN];                        // Filename to load CTU partitioning data of HQ encoding.
-  char                m_analysisLoadFileLQ[VVENC_MAX_STRING_LEN];                        // Filename to load CTU partitioning data of LQ encoding.
-  int8_t              m_analysisLoadMode;                                                // Analysis load mode (level of information loaded)
-
-  int                 m_reservedInt[1];
-
   double              m_reservedDouble[8];
 
   // internal state variables

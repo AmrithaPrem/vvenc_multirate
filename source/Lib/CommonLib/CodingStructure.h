@@ -104,8 +104,6 @@ public:
   const VPS*  vps;
   const PreCalcValues* pcv;
 
-  bool        m_hasValidPartition;
-
   CodingStructure( XUCache& unitCache, std::mutex* mutex );
   void createPicLevel( const UnitArea& _unit, const PreCalcValues* _pcv );
   void createForSearch( const ChromaFormat _chromaFormat, const Area& _area );

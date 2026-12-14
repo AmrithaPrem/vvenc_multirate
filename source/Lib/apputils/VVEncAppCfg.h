@@ -587,9 +587,6 @@ int parse( int argc, char* argv[], vvenc_config* c, std::ostream& rcOstr )
   IStreamToArr<char>                toTraceFile                   ( &c->m_traceFile[0], VVENC_MAX_STRING_LEN  );
   IStreamToArr<char>                toSummaryOutFilename          ( &c->m_summaryOutFilename[0], VVENC_MAX_STRING_LEN  );
   IStreamToArr<char>                toSummaryPicFilenameBase      ( &c->m_summaryPicFilenameBase[0], VVENC_MAX_STRING_LEN  );
-  IStreamToArr<char>                toAnalysisSaveFileName        ( &c->m_analysisSaveFile[0], VVENC_MAX_STRING_LEN );
-  IStreamToArr<char>                toAnalysisLoadFileNameHQ      ( &c->m_analysisLoadFileHQ[0], VVENC_MAX_STRING_LEN );
-  IStreamToArr<char>                toAnalysisLoadFileNameLQ      ( &c->m_analysisLoadFileLQ[0], VVENC_MAX_STRING_LEN );
 
   IStreamToFunc<int>                toSaoWithScc                  ( setSAO, this, c, &SaoToIntMap, 0 );
 
@@ -597,8 +594,6 @@ int parse( int argc, char* argv[], vvenc_config* c, std::ostream& rcOstr )
   IStreamToInt8                     toSelectiveRDOQ               ( &c->m_useSelectiveRDOQ );
   IStreamToInt8                     toForceScc                    ( &c->m_forceScc );
   IStreamToInt8                     toIfpLines                    ( &c->m_ifpLines );
-  IStreamToInt8                     toAnalysisSaveMode            ( &c->m_analysisSaveMode );
-  IStreamToInt8                     toAnalysisLoadMode            ( &c->m_analysisLoadMode );
 
   IStreamToEnum<int8_t>             toUseWpp                      ( &c->m_entropyCodingSyncEnabled,    &FlagToIntMap<int8_t> );
   IStreamToEnum<int8_t>             toUseIfp                      ( &c->m_ifp,                         &FlagToIntMap<int8_t> );
@@ -1207,17 +1202,6 @@ int parse( int argc, char* argv[], vvenc_config* c, std::ostream& rcOstr )
     opts.addOptions()
     ("fga",                           c->m_fga,                  "Experimental: Enable film grain analysis and generate FGC SEI message ")
     ;
-  }
-
-  {
-      opts.setSubSection("Multi-rate encoding");
-      opts.addOptions()
-          ("analysis-save-mode", toAnalysisSaveMode, "Enable saving CTU analysis information to a file, and control the level of information saved ")
-          ("analysis-save", toAnalysisSaveFileName, "Save CTU analysis information ")
-          ("analysis-load-mode", toAnalysisLoadMode, "Enable loading CTU analysis information to a file, and control the level of information loaded ")
-          ("analysis-load-hq", toAnalysisLoadFileNameHQ, "Load CTU analysis information of HQ encoding ")
-          ("analysis-load-lq", toAnalysisLoadFileNameLQ, "Load CTU analysis information of LQ encoding ")
-          ;
   }
 
   std::ostringstream fullOpts;
