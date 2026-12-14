@@ -677,6 +677,92 @@ std::shared_ptr<const MRPictureData> MRAnalysisReader::loadPicture( int poc, int
 }
 
 // ====================================================================================================================
+// MRCompareLog
+// ====================================================================================================================
+
+namespace
+{
+void appendCuFields( std::string& s, const MRCuRecord* r, bool withGeometry )
+{
+  char buf[256];
+  if( !r )
+  {
+    static const std::string emptyRef = std::string( ",0" ) + std::string( 22, ',' );   // found=0 and 22 empty CU columns
+    s += emptyRef;
+    return;
+  }
+  int n = 0;
+  if( withGeometry ) n += snprintf( buf + n, sizeof( buf ) - n, ",1,%d,%d,%d,%d", r->x, r->y, r->w, r->h );
+  else               n += snprintf( buf + n, sizeof( buf ) - n, ",%d,%d,%d,%d", r->x, r->y, r->w, r->h );
+  n += snprintf( buf + n, sizeof( buf ) - n, ",%d,%d,%d,%llu,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+                 r->depth, r->qtDepth, r->mtDepth, (unsigned long long)r->splitSeries, r->predMode, r->skip, r->mergeFlag,
+                 r->intraDir[0], r->interDir, r->refIdx[0], r->mv[0][0][0], r->mv[0][0][1], r->refIdx[1], r->mv[1][0][0], r->mv[1][0][1],
+                 r->affine, r->mtsFlag );
+  n += snprintf( buf + n, sizeof( buf ) - n, ",%d", r->lfnstIdx );
+  s.append( buf, n );
+}
+
+const char* CU_COLS = "x,y,w,h,depth,qt,mt,split,pred,skip,merge,intra,interdir,ref0,mvx0,mvy0,ref1,mvx1,mvy1,affine,mts,lfnst";
+} // anonymous namespace
+
+std::string MRCompareLog::header()
+{
+  std::string h = "qp,qp_hq,qp_lq,poc,tlayer,slice,";
+  std::string cols = CU_COLS;
+  h += cols;
+  for( const char* pre : { "hq_", "lq_" } )
+  {
+    h += std::string( "," ) + pre + "found";
+    std::stringstream ss( cols );
+    std::string c;
+    while( std::getline( ss, c, ',' ) ) h += std::string( "," ) + pre + c;
+  }
+  return h;
+}
+
+bool MRCompareLog::open( const std::string& filename, int qp, int qpHQ, int qpLQ, std::string& err )
+{
+  m_file.open( filename, std::ios::out | std::ios::trunc );
+  if( !m_file.is_open() )
+  {
+    err = "cannot open multi-rate log file: " + filename;
+    return false;
+  }
+  m_qp = qp; m_qpHQ = qpHQ; m_qpLQ = qpLQ;
+  m_file << header() << "\n";
+  return true;
+}
+
+void MRCompareLog::writePicture( const MRPictureData& cur, const MRPictureData* hq, const MRPictureData* lq )
+{
+  std::string out;
+  out.reserve( 256 * 1024 );
+  char pre[96];
+  const int preLen = snprintf( pre, sizeof( pre ), "%d,%d,%d,%d,%d,%d", m_qp, m_qpHQ, m_qpLQ, cur.poc, cur.tLayer, cur.sliceType );
+  for( size_t i = 0; i < cur.ctus.size(); i++ )
+  {
+    const MRCtuData* hqCtu = hq && i < hq->ctus.size() ? &hq->ctus[i] : nullptr;
+    const MRCtuData* lqCtu = lq && i < lq->ctus.size() ? &lq->ctus[i] : nullptr;
+    for( const MRCuRecord& cu : cur.ctus[i].cus[CH_L] )
+    {
+      out.append( pre, preLen );
+      appendCuFields( out, &cu, false );
+      appendCuFields( out, hqCtu ? hqCtu->lumaCuAt( cu.x, cu.y ) : nullptr, true );
+      appendCuFields( out, lqCtu ? lqCtu->lumaCuAt( cu.x, cu.y ) : nullptr, true );
+      out += '\n';
+    }
+  }
+  std::lock_guard<std::mutex> lock( m_mutex );
+  if( m_file.is_open() ) m_file << out;
+}
+
+void MRCompareLog::close()
+{
+  std::lock_guard<std::mutex> lock( m_mutex );
+  if( m_file.is_open() ) m_file.close();
+}
+
+// ====================================================================================================================
 // Collect
 // ====================================================================================================================
 

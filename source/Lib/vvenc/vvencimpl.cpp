@@ -259,7 +259,7 @@ int VVEncImpl::setMultiRateCfg( const vvenc_multirate_cfg& mrCfg )
 {
   if( m_bInitialized ){ return VVENC_ERR_INITIALIZE; }  // must be set before vvenc_encoder_open()
 
-  if( mrCfg.m_saveMode < 0 || mrCfg.m_saveMode > 1 || mrCfg.m_loadMode < 0 || mrCfg.m_loadMode > 7 )
+  if( mrCfg.m_saveMode < 0 || mrCfg.m_saveMode > 1 || mrCfg.m_loadMode < 0 || mrCfg.m_loadMode > 15 )
   {
     m_cErrorString = "multi-rate: invalid save or load mode";
     return VVENC_ERR_PARAMETER;
@@ -273,7 +273,12 @@ int VVEncImpl::setMultiRateCfg( const vvenc_multirate_cfg& mrCfg )
   }
   if( mrCfg.m_loadMode && !( mrCfg.m_loadMode & 3 ) )
   {
-    m_cErrorString = "multi-rate: load mode 4 (relaxed) needs HQ (1) and/or LQ (2), e.g. 5, 6 or 7";
+    m_cErrorString = "multi-rate: load modes 4 (relaxed) and 8 (log only) need HQ (1) and/or LQ (2), e.g. 3, 7 or 11";
+    return VVENC_ERR_PARAMETER;
+  }
+  if( mrCfg.m_logFile[0] && !( mrCfg.m_loadMode & 3 ) )
+  {
+    m_cErrorString = "multi-rate: --analysis-log needs an HQ and/or LQ reference to compare with";
     return VVENC_ERR_PARAMETER;
   }
   m_multiRateCfg    = mrCfg;

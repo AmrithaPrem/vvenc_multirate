@@ -935,10 +935,12 @@ typedef struct vvenc_multirate_cfg
 {
   int                 m_saveMode;                                                        // 0: off, 1: save the analysis data of this encode
   int                 m_loadMode;                                                        // 0: off, bit mask: 1 = HQ reference (max. split depth),
-                                                                                         //   2 = LQ reference (min. split depth), 4 = relaxed (+/-1 depth)
+                                                                                         //   2 = LQ reference (min. split depth), 4 = relaxed (+/-1 depth),
+                                                                                         //   8 = log only (load references, do not constrain the search)
   char                m_saveFile[ VVENC_MAX_STRING_LEN ];                                // analysis file to write
   char                m_loadFileHQ[ VVENC_MAX_STRING_LEN ];                              // analysis file of a higher-quality encode
   char                m_loadFileLQ[ VVENC_MAX_STRING_LEN ];                              // analysis file of a lower-quality encode
+  char                m_logFile[ VVENC_MAX_STRING_LEN ];                                 // CSV log comparing every final CU with the reference CUs
 }vvenc_multirate_cfg;
 
 /* vvenc_multirate_cfg_default

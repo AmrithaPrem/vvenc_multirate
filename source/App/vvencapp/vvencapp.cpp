@@ -244,6 +244,7 @@ int main( int argc, char* argv[] )
     copyStr( mrCfg.m_saveFile,   vvencappCfg.m_mrSaveFile );
     copyStr( mrCfg.m_loadFileHQ, vvencappCfg.m_mrLoadFileHQ );
     copyStr( mrCfg.m_loadFileLQ, vvencappCfg.m_mrLoadFileLQ );
+    copyStr( mrCfg.m_logFile,    vvencappCfg.m_mrLogFile );
     int mrRet = vvenc_encoder_set_multirate( enc, &mrCfg );
     if( 0 != mrRet )
     {

@@ -24,9 +24,15 @@ vvencapp -i seq.yuv -s 1920x1080 -r 50 --preset medium -q 27 -o q27.266 \
 |---|---|
 | `--analysis-save-mode 1` | write the analysis of this encode |
 | `--analysis-save <file>` | analysis file to write (always overwritten) |
-| `--analysis-load-mode <n>` | bit mask: `1` HQ reference limits the maximum split depth, `2` LQ reference limits the minimum split depth, `4` relaxed limits (±1 depth). Typical: `3` or `7`. `4` alone is rejected. |
+| `--analysis-load-mode <n>` | bit mask: `1` HQ reference limits the maximum split depth, `2` LQ reference limits the minimum split depth, `4` relaxed limits (±1 depth), `8` log only (no limits). Typical: `3` or `7`. `4` or `8` alone are rejected. |
 | `--analysis-load-hq <file>` | analysis of a higher-quality encode of the same sequence |
 | `--analysis-load-lq <file>` | analysis of a lower-quality encode of the same sequence |
+| `--analysis-log <file>` | CSV with one line per final luma CU and the co-located HQ/LQ reference CUs (needs a load mode) |
+
+Load mode bit `8` (*log only*, e.g. `11` = HQ + LQ + log only) loads the references
+for the log but does not constrain the search; the bitstream is identical to a plain
+encode. The scripts in `tools/multirate` use it for the agreement study (see the
+README there).
 
 Save and load can be combined in one encode (e.g. to chain rungs).
 

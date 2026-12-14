@@ -356,6 +356,7 @@ VVENC_DECL void vvenc_multirate_cfg_default( vvenc_multirate_cfg *mrCfg )
   memset( mrCfg->m_saveFile,   0, sizeof( mrCfg->m_saveFile ) );
   memset( mrCfg->m_loadFileHQ, 0, sizeof( mrCfg->m_loadFileHQ ) );
   memset( mrCfg->m_loadFileLQ, 0, sizeof( mrCfg->m_loadFileLQ ) );
+  memset( mrCfg->m_logFile,    0, sizeof( mrCfg->m_logFile ) );
 }
 
 VVENC_DECL void vvenc_config_default(vvenc_config *c )

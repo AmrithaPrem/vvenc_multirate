@@ -91,6 +91,7 @@ enum MRLoadModeBits
   MR_LOAD_HQ      = 1,   // use a higher-quality reference: upper bound on split depth
   MR_LOAD_LQ      = 2,   // use a lower-quality reference:  lower bound on split depth
   MR_LOAD_RELAXED = 4,   // turn each single bound into a +/-1 depth window
+  MR_LOAD_LOG_ONLY = 8,  // load the references (for the comparison log) but do not constrain the search
 };
 
 // ====================================================================================================================
@@ -218,6 +219,23 @@ private:
   uint64_t                      m_dataEnd   = 0;
   MRFingerprint                 m_fp;
   uint32_t                      m_version = 0;
+};
+
+// CSV log for the agreement study: one line per final luma CU of the current encode, together with the
+// co-located CU (the one covering the CU's top-left sample) of the HQ and LQ references.
+class MRCompareLog
+{
+public:
+  ~MRCompareLog() { close(); }
+  bool open( const std::string& filename, int qp, int qpHQ, int qpLQ, std::string& err );
+  void writePicture( const MRPictureData& cur, const MRPictureData* hq, const MRPictureData* lq );   // thread-safe
+  void close();
+  static std::string header();
+
+private:
+  std::ofstream m_file;
+  std::mutex    m_mutex;
+  int           m_qp = 0, m_qpHQ = -1, m_qpLQ = -1;
 };
 
 // ====================================================================================================================

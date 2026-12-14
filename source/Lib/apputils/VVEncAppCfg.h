@@ -482,6 +482,7 @@ public:
   std::string  m_mrSaveFile;                                   ///< analysis file to write
   std::string  m_mrLoadFileHQ;                                 ///< analysis file of a higher-quality encode
   std::string  m_mrLoadFileLQ;                                 ///< analysis file of a lower-quality encode
+  std::string  m_mrLogFile;                                    ///< CSV log comparing final CUs with the reference CUs
 
   bool multiRateEnabled() const { return m_mrSaveMode != 0 || m_mrLoadMode != 0; }
 private:
@@ -1219,9 +1220,11 @@ int parse( int argc, char* argv[], vvenc_config* c, std::ostream& rcOstr )
     ("analysis-save-mode",            m_mrSaveMode,              "save the analysis data of this encode (0: off, 1: on)")
     ("analysis-save",                 m_mrSaveFile,              "analysis file to write")
     ("analysis-load-mode",            m_mrLoadMode,              "use analysis data of other encodes (bit mask, 0: off, 1: HQ reference limits the max. split depth, "
-                                                                 "2: LQ reference limits the min. split depth, 4: relaxed limits +/-1 depth; e.g. 3 = HQ+LQ)")
+                                                                 "2: LQ reference limits the min. split depth, 4: relaxed limits +/-1 depth, 8: log only, "
+                                                                 "do not limit anything; e.g. 3 = HQ+LQ, 11 = HQ+LQ log only)")
     ("analysis-load-hq",              m_mrLoadFileHQ,            "analysis file of a higher-quality encode of the same sequence")
     ("analysis-load-lq",              m_mrLoadFileLQ,            "analysis file of a lower-quality encode of the same sequence")
+    ("analysis-log",                  m_mrLogFile,               "write a CSV log comparing every final luma CU with the co-located HQ/LQ reference CUs")
     ;
   }
 

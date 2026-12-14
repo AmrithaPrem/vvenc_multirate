@@ -499,8 +499,9 @@ void EncCu::encodeCtu( Picture* pic, int (&prevQP)[MAX_NUM_CH], uint32_t ctuXPos
     prevQP[CH_L] = prevQP[CH_C] = slice->sliceQp; // hlm: call CU::predictQP() here!
   }
 
-  m_mrCtu[0] = pic->mrRefHQ ? &pic->mrRefHQ->ctus[ctuRsAddr] : nullptr;
-  m_mrCtu[1] = pic->mrRefLQ ? &pic->mrRefLQ->ctus[ctuRsAddr] : nullptr;
+  const bool mrApply = !( m_pcEncCfg->m_multiRate.m_loadMode & MR_LOAD_LOG_ONLY );
+  m_mrCtu[0] = mrApply && pic->mrRefHQ ? &pic->mrRefHQ->ctus[ctuRsAddr] : nullptr;
+  m_mrCtu[1] = mrApply && pic->mrRefLQ ? &pic->mrRefLQ->ctus[ctuRsAddr] : nullptr;
 
   xCompressCtu( cs, ctuArea, ctuRsAddr, prevQP );
 

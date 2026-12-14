@@ -157,6 +157,7 @@ EncGOP::~EncGOP()
     }
   }
   if( m_mrWriter ) m_mrWriter->close();
+  if( m_mrLog )    m_mrLog->close();
   freePicList();
 
   for( auto& picEncoder : m_freePicEncoderList )
@@ -690,6 +691,7 @@ void EncGOP::xEncodePicture( Picture* pic, EncPicture* picEncoder )
 void EncGOP::xMultiRateInit()
 {
   m_mrWriter.reset();
+  m_mrLog.reset();
   m_mrReader[0].reset();
   m_mrReader[1].reset();
   m_mrNumMissing[0] = m_mrNumMissing[1] = 0;
@@ -730,6 +732,17 @@ void EncGOP::xMultiRateInit()
     msg.log( VVENC_INFO, "multi-rate: %s reference %s (%s, %d pictures)\n", i == 0 ? "HQ" : "LQ", files[i],
              m_mrReader[i]->fingerprint().toString().c_str(), (int)m_mrReader[i]->numPictures() );
   }
+
+  if( mr.m_logFile[0] )
+  {
+    m_mrLog.reset( new MRCompareLog );
+    const int qpHQ = m_mrReader[0] ? m_mrReader[0]->fingerprint().qp : -1;
+    const int qpLQ = m_mrReader[1] ? m_mrReader[1]->fingerprint().qp : -1;
+    if( !m_mrLog->open( mr.m_logFile, m_pcEncCfg->m_QP, qpHQ, qpLQ, err ) )
+    {
+      THROW( "multi-rate: " << err );
+    }
+  }
 }
 
 void EncGOP::xMultiRateLoad( Picture* pic )
@@ -754,9 +767,11 @@ void EncGOP::xMultiRateLoad( Picture* pic )
 
 void EncGOP::xMultiRateFinish( Picture* pic )
 {
-  if( m_mrWriter )
+  if( m_mrWriter || m_mrLog )
   {
-    m_mrWriter->writePicture( *mrCollectPicture( *pic ) );
+    const auto cur = mrCollectPicture( *pic );
+    if( m_mrWriter ) m_mrWriter->writePicture( *cur );
+    if( m_mrLog )    m_mrLog->writePicture( *cur, pic->mrRefHQ.get(), pic->mrRefLQ.get() );
   }
   pic->mrRefHQ.reset();
   pic->mrRefLQ.reset();

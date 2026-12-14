@@ -178,6 +178,7 @@ private:
   // multi-rate analysis sharing
   std::unique_ptr<MRAnalysisWriter> m_mrWriter;
   std::unique_ptr<MRAnalysisReader> m_mrReader[2];          // [0]: HQ reference, [1]: LQ reference
+  std::unique_ptr<MRCompareLog>     m_mrLog;
   std::atomic<int>          m_mrNumMissing[2];
 
 public:
