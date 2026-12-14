@@ -199,6 +199,31 @@ def trafo_metrics( df ):
   return pd.DataFrame( rows )
 
 
+def hq_gating_estimate( df ):
+  """Offline estimate of the HQ-bound gating, from the unconstrained encodes.
+
+  The HQ bound stops splitting at the partition that equals the HQ CU. With gating, it is applied only
+  if that partition (the HQ CU) has at least `min_area` luma samples and the picture's temporal layer is
+  at least `min_tl`. For each threshold pair:
+    * coverage: share of area where the HQ bound would be active (proxy for the speed-up it can give)
+    * violations: share of area that is finer than HQ where the bound is active (proxy for the loss)
+  """
+  hq_area = df.hq_w * df.hq_h
+  rows = []
+  for min_tl in ( 0, 1, 2, 3, 4 ):
+    for min_area in ( 0, 64, 128, 256, 512, 1024 ):
+      active = ( df.hq_found == 1 ) & ( hq_area >= min_area ) & ( df.tlayer >= min_tl )
+      rows.append( { "min tlayer": min_tl, "min HQ CU size": min_area,
+                     "HQ bound active %": wshare( df, active ),
+                     "violations %": wshare( df, active & ( df.hq_rel == "finer" ) ),
+                     "violations per active area %": 100 * df.area[ active & ( df.hq_rel == "finer" ) ].sum() / max( 1, df.area[ active ].sum() ) } )
+  t = pd.DataFrame( rows )
+  base = t[ ( t["min tlayer"] == 0 ) & ( t["min HQ CU size"] == 0 ) ].iloc[0]
+  t["violations removed %"] = 100 * ( 1 - t["violations %"] / base["violations %"] ) if base["violations %"] else np.nan
+  t["coverage kept %"] = 100 * t["HQ bound active %"] / base["HQ bound active %"] if base["HQ bound active %"] else np.nan
+  return t
+
+
 # ---------------------------------------------------------------------------------------------
 # rate / speed
 # ---------------------------------------------------------------------------------------------
@@ -329,6 +354,7 @@ def main():
     "intra":               intra_metrics( df ),
     "motion":              motion_metrics( inter ),
     "transform":           trafo_metrics( df ),
+    "hq_gating_estimate":  hq_gating_estimate( inter ),
   }
   rd, sizes = rd_speed( out )
   if rd is not None:
@@ -350,6 +376,13 @@ def main():
     s += [ "## Speed and BD-rate of the constrained modes\n",
            "Baseline: the unconstrained (log-only) encodes, which are bit-identical to plain encodes. "
            "Reference rungs are shared by both curves. Whole ladder = reference + test encodes.\n", md( rd, ".2f" ) ]
+  g = tables["hq_gating_estimate"]
+  s += [ "## HQ bound gating: offline estimate (P/B slices)\n",
+         "From the unconstrained encodes: if the HQ bound were applied only where the HQ CU has at least *min HQ CU size* "
+         "luma samples and the temporal layer is at least *min tlayer*, how much area would it still cover, and how much of "
+         "the area that is finer than HQ (where the bound is wrong) would still be affected. Good thresholds remove many "
+         "violations while keeping most of the coverage. Confirm with real encodes (run_study.py --modes 3_a256_t3 etc.).\n",
+         md( g[ g["min tlayer"].isin( [ 0, 2, 3 ] ) ], ".1f" ) ]
   s += [ "## Partitioning (P/B slices)\n", "### By sequence\n", md( tables["partition_by_seq"] ),
          "### By test QP\n", md( tables["partition_by_qp"] ),
          "### By temporal layer\n", md( tables["partition_by_tlayer"] ),

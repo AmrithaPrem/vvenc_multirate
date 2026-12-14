@@ -58,6 +58,23 @@ def find_sequences( seqdir, bitdepth, only ):
   return seqs
 
 
+def parse_mode( mode ):
+  """'log' -> HQ+LQ log only; 'm3' -> load mode 3; 'm3_a256_t3' -> load mode 3, HQ bound only for
+  partitions >= 256 luma samples and temporal layer >= 3."""
+  if mode == "log":
+    return 11, []
+  parts = mode[1:].split( "_" )
+  extra = []
+  for p in parts[1:]:
+    if p.startswith( "a" ):
+      extra += [ "--analysis-hq-min-size", p[1:] ]
+    elif p.startswith( "t" ):
+      extra += [ "--analysis-hq-min-tlayer", p[1:] ]
+    else:
+      raise SystemExit( f"unknown mode part '{p}' in '{mode}' (use e.g. 3, 3_a256, 3_t3, 3_a256_t3)" )
+  return int( parts[0] ), extra
+
+
 class Job:
   def __init__( self, seq, qp, mode, args, outdir ):
     self.seq, self.qp, self.mode, self.args = seq, qp, mode, args
@@ -81,8 +98,8 @@ class Job:
     if self.mode == "ref":
       cmd += [ "--analysis-save-mode", "1", "--analysis-save", str( self.analysis ) ]
     else:
-      load_mode = 11 if self.mode == "log" else int( self.mode[1:] )
-      cmd += [ "--analysis-load-mode", str( load_mode ), "--analysis-load-hq", str( refs[0] ), "--analysis-load-lq", str( refs[1] ) ]
+      load_mode, extra = parse_mode( self.mode )
+      cmd += [ "--analysis-load-mode", str( load_mode ), "--analysis-load-hq", str( refs[0] ), "--analysis-load-lq", str( refs[1] ) ] + extra
       if self.mode == "log":
         cmd += [ "--analysis-log", str( self.cmplog ) ]
     return cmd
@@ -139,7 +156,9 @@ def main():
   ap.add_argument( "--preset", default="medium" )
   ap.add_argument( "--ref-qps", type=int, nargs=2, default=[ 22, 37 ], metavar=( "HQ", "LQ" ) )
   ap.add_argument( "--test-qps", type=int, nargs="+", default=[ 27, 32 ] )
-  ap.add_argument( "--modes", default="3,7", help="constrained load modes to run for speed/BD-rate, comma separated, empty for none" )
+  ap.add_argument( "--modes", default="3,7", help="constrained modes for speed/BD-rate, comma separated, empty for none. "
+                   "A mode is a load mode, optionally with HQ-bound thresholds: 3_a256 (HQ bound only for partitions "
+                   ">= 256 luma samples), 3_t3 (only temporal layer >= 3), 3_a256_t3 (both)" )
   ap.add_argument( "--bitdepth", type=int, default=8, help="bit depth of the yuv files if not in the file name (default 8)" )
   ap.add_argument( "--seqs", nargs="*", help="only these sequence names" )
   cores = os.cpu_count() or 4
@@ -161,6 +180,8 @@ def main():
 
   hq, lq = args.ref_qps
   modes = [ f"m{m.strip()}" for m in args.modes.split( "," ) if m.strip() ]
+  for m in modes:
+    parse_mode( m )   # validate before starting
   ref_jobs = { ( s["name"], qp ): Job( s, qp, "ref", args, out ) for s in seqs for qp in ( hq, lq ) }
   dep_jobs = [ Job( s, qp, mode, args, out ) for s in seqs for qp in args.test_qps for mode in [ "log" ] + modes ]
   refs_of = lambda j: ( ref_jobs[( j.seq["name"], hq )].analysis, ref_jobs[( j.seq["name"], lq )].analysis )

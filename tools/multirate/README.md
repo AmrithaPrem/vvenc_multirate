@@ -40,7 +40,7 @@ Useful options of `run_study.py`:
 | `--preset` | medium | |
 | `--ref-qps HQ LQ` | 22 37 | reference encodes (analysis saved) |
 | `--test-qps` | 27 32 | test encodes |
-| `--modes` | 3,7 | constrained load modes for speed/BD-rate; `""` for none |
+| `--modes` | 3,7 | constrained modes for speed/BD-rate; `""` for none. Add HQ-bound thresholds with `_a<samples>` and `_t<layer>`, e.g. `3_a256_t3` |
 | `--jobs` / `--threads` | cores/4, 4 | encodes in parallel / threads per encode |
 | `--seqs` | all | e.g. `--seqs BQSquare RaceHorses` for a quick first run |
 | `--dry-run` | | print the commands only |
@@ -68,3 +68,15 @@ the output folder to start from scratch.
 * **Speed and BD-rate**: constrained modes against the log (= unconstrained) encodes.
 
 All shares are area-weighted.
+
+## HQ-bound gating
+
+The study shows that the HQ bound (max. depth) is mostly wrong for small partitions and
+in low temporal layers. Two encoder options restrict it:
+
+* `--analysis-hq-min-size N`: apply the HQ bound only to partitions of at least N luma samples
+* `--analysis-hq-min-tlayer T`: apply it only in pictures of temporal layer T or higher
+
+`analyze_study.py` estimates their effect from the existing logs (section "HQ bound gating:
+offline estimate"); `run_study.py --modes 2,3,3_a256,3_t3,3_a256_t3` measures it in real encodes.
+For timing, run with `--jobs 1` so that encodes do not compete for the CPU.

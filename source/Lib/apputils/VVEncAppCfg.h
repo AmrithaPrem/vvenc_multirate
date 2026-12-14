@@ -483,6 +483,8 @@ public:
   std::string  m_mrLoadFileHQ;                                 ///< analysis file of a higher-quality encode
   std::string  m_mrLoadFileLQ;                                 ///< analysis file of a lower-quality encode
   std::string  m_mrLogFile;                                    ///< CSV log comparing final CUs with the reference CUs
+  int          m_mrHqMinArea                   = 0;            ///< HQ bound only for partitions with at least this many luma samples
+  int          m_mrHqMinTLayer                 = 0;            ///< HQ bound only from this temporal layer on
 
   bool multiRateEnabled() const { return m_mrSaveMode != 0 || m_mrLoadMode != 0; }
 private:
@@ -1225,6 +1227,8 @@ int parse( int argc, char* argv[], vvenc_config* c, std::ostream& rcOstr )
     ("analysis-load-hq",              m_mrLoadFileHQ,            "analysis file of a higher-quality encode of the same sequence")
     ("analysis-load-lq",              m_mrLoadFileLQ,            "analysis file of a lower-quality encode of the same sequence")
     ("analysis-log",                  m_mrLogFile,               "write a CSV log comparing every final luma CU with the co-located HQ/LQ reference CUs")
+    ("analysis-hq-min-size",          m_mrHqMinArea,             "apply the HQ bound only to partitions of at least this many luma samples, e.g. 256 (0: all)")
+    ("analysis-hq-min-tlayer",        m_mrHqMinTLayer,           "apply the HQ bound only in pictures of at least this temporal layer, e.g. 3 (0: all)")
     ;
   }
 

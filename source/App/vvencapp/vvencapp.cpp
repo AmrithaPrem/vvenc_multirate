@@ -245,6 +245,8 @@ int main( int argc, char* argv[] )
     copyStr( mrCfg.m_loadFileHQ, vvencappCfg.m_mrLoadFileHQ );
     copyStr( mrCfg.m_loadFileLQ, vvencappCfg.m_mrLoadFileLQ );
     copyStr( mrCfg.m_logFile,    vvencappCfg.m_mrLogFile );
+    mrCfg.m_hqMinArea   = vvencappCfg.m_mrHqMinArea;
+    mrCfg.m_hqMinTLayer = vvencappCfg.m_mrHqMinTLayer;
     int mrRet = vvenc_encoder_set_multirate( enc, &mrCfg );
     if( 0 != mrRet )
     {

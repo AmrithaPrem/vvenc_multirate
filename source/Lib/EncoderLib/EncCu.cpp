@@ -871,8 +871,11 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
     MRDepthDecision mrDepth;
     if( ( m_mrCtu[0] || m_mrCtu[1] ) && !slice.isIntra() && !( m_mrBypassCh == partitioner.chType && m_mrBypassArea == lumaArea ) )
     {
-      mrDepth = mrDecideDepth( m_mrCtu[0], m_mrCtu[1], lumaArea, partitioner.chType, partitioner.currDepth,
-                               floorLog2( sps.CTUSize ), ( m_pcEncCfg->m_multiRate.m_loadMode & MR_LOAD_RELAXED ) != 0 );
+      // the HQ bound is unreliable for small partitions and low temporal layers (agreement study): optionally skip it there
+      const vvenc_multirate_cfg& mr = m_pcEncCfg->m_multiRate;
+      const bool useHq = (int)lumaArea.area() >= mr.m_hqMinArea && (int)slice.TLayer >= mr.m_hqMinTLayer;
+      mrDepth = mrDecideDepth( useHq ? m_mrCtu[0] : nullptr, m_mrCtu[1], lumaArea, partitioner.chType, partitioner.currDepth,
+                               floorLog2( sps.CTUSize ), ( mr.m_loadMode & MR_LOAD_RELAXED ) != 0 );
       mrSkippedNonSplit = mrDepth.forceSplit && !isBoundary &&
                           ( partitioner.canSplit( CU_QUAD_SPLIT, cs ) || partitioner.canSplit( CU_HORZ_SPLIT, cs ) || partitioner.canSplit( CU_VERT_SPLIT, cs ) ||
                             partitioner.canSplit( CU_TRIH_SPLIT, cs ) || partitioner.canSplit( CU_TRIV_SPLIT, cs ) );

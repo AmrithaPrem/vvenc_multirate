@@ -941,6 +941,8 @@ typedef struct vvenc_multirate_cfg
   char                m_loadFileHQ[ VVENC_MAX_STRING_LEN ];                              // analysis file of a higher-quality encode
   char                m_loadFileLQ[ VVENC_MAX_STRING_LEN ];                              // analysis file of a lower-quality encode
   char                m_logFile[ VVENC_MAX_STRING_LEN ];                                 // CSV log comparing every final CU with the reference CUs
+  int                 m_hqMinArea;                                                       // apply the HQ bound only to partitions of at least this many luma samples (0: all)
+  int                 m_hqMinTLayer;                                                     // apply the HQ bound only in pictures of at least this temporal layer (0: all)
 }vvenc_multirate_cfg;
 
 /* vvenc_multirate_cfg_default
