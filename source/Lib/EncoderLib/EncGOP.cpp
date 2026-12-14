@@ -156,6 +156,11 @@ EncGOP::~EncGOP()
       msg.log( VVENC_WARNING, "multi-rate: %d picture(s) had no data in the %s reference file and were encoded without it\n", (int)m_mrNumMissing[i], i == 0 ? "HQ" : "LQ" );
     }
   }
+  if( ( m_mrReader[0] || m_mrReader[1] ) && m_mrNumPics > 0 )
+  {
+    msg.log( VVENC_INFO, "multi-rate: %d pictures, screen content detected in %d (weak or strong) and %d (strong)\n",
+             (int)m_mrNumPics, (int)m_mrNumSccWeak, (int)m_mrNumSccStrong );
+  }
   if( m_mrWriter ) m_mrWriter->close();
   if( m_mrLog )    m_mrLog->close();
   freePicList();
@@ -695,6 +700,7 @@ void EncGOP::xMultiRateInit()
   m_mrReader[0].reset();
   m_mrReader[1].reset();
   m_mrNumMissing[0] = m_mrNumMissing[1] = 0;
+  m_mrNumPics = m_mrNumSccWeak = m_mrNumSccStrong = 0;
 
   // only the final encoding of the sequence saves or uses analysis data
   // (not the pre-analysis encoder and not the first rate-control pass)
@@ -749,6 +755,12 @@ void EncGOP::xMultiRateLoad( Picture* pic )
 {
   pic->mrRefHQ.reset();
   pic->mrRefLQ.reset();
+  if( m_mrReader[0] || m_mrReader[1] )
+  {
+    m_mrNumPics++;
+    if( pic->isSccWeak || pic->isSccStrong ) m_mrNumSccWeak++;
+    if( pic->isSccStrong )                   m_mrNumSccStrong++;
+  }
   for( int i = 0; i < 2; i++ )
   {
     if( !m_mrReader[i] ) continue;

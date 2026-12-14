@@ -281,7 +281,7 @@ int VVEncImpl::setMultiRateCfg( const vvenc_multirate_cfg& mrCfg )
     m_cErrorString = "multi-rate: --analysis-log needs an HQ and/or LQ reference to compare with";
     return VVENC_ERR_PARAMETER;
   }
-  if( mrCfg.m_hqMinArea < 0 || mrCfg.m_hqMinTLayer < 0 || mrCfg.m_hqMinTLayer > 7 )
+  if( mrCfg.m_hqMinArea < 0 || mrCfg.m_hqMinTLayer < 0 || mrCfg.m_hqMinTLayer > 7 || mrCfg.m_hqSccOff < 0 || mrCfg.m_hqSccOff > 2 )
   {
     m_cErrorString = "multi-rate: invalid HQ bound thresholds";
     return VVENC_ERR_PARAMETER;

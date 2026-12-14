@@ -410,6 +410,16 @@ def main():
   s += [ "## Transform tools\n", md( tables["transform"] ) ]
   if sizes is not None and not sizes.empty:
     s += [ "## Analysis file size\n", md( sizes ) ]
+  res = out / "results.csv"
+  if res.exists():
+    r = pd.read_csv( res )
+    if "scc_pics" in r and r.scc_pics.notna().any():
+      scc = r.dropna( subset=[ "scc_pics" ] ).groupby( "seq" )[ [ "scc_pics", "scc_weak", "scc_strong" ] ].max().reset_index()
+      scc = scc[ scc.scc_weak > 0 ].astype( { "scc_pics": int, "scc_weak": int, "scc_strong": int } )
+      s += [ "## Screen content detected by VVenC\n",
+             "Pictures of the dependent encodes that VVenC flags as screen content (sequences without any are not listed). "
+             "Modes with `_s1` skip the HQ bound in weak or strong SCC pictures, `_s2` only in strong ones.\n",
+             md( scc ) if not scc.empty else "_none_\n" ]
   ( rep / "report.md" ).write_text( "\n".join( s ), encoding="utf-8" )
   print( f"wrote {rep / 'report.md'} and {len( tables )} CSV tables" )
 

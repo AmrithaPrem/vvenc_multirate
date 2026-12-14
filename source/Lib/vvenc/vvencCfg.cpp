@@ -359,6 +359,7 @@ VVENC_DECL void vvenc_multirate_cfg_default( vvenc_multirate_cfg *mrCfg )
   memset( mrCfg->m_logFile,    0, sizeof( mrCfg->m_logFile ) );
   mrCfg->m_hqMinArea   = 0;
   mrCfg->m_hqMinTLayer = 0;
+  mrCfg->m_hqSccOff    = 0;
 }
 
 VVENC_DECL void vvenc_config_default(vvenc_config *c )

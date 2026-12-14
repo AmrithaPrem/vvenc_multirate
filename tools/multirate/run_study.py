@@ -31,6 +31,7 @@ from pathlib import Path
 SEQ_RE = re.compile( r"^(?P<name>.+?)_(?P<w>\d+)x(?P<h>\d+)_(?P<fps>\d+)(?:fps)?(?:_(?P<bd>\d+)bit)?\.yuv$", re.IGNORECASE )
 SUMMARY_RE = re.compile( r"^\S+ \[info\]:\s+(\d+)\s+a\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)" )
 TIME_RE = re.compile( r"Total Time:\s+([\d.]+) sec" )
+SCC_RE = re.compile( r"multi-rate: (\d+) pictures, screen content detected in (\d+) \(weak or strong\) and (\d+) \(strong\)" )
 
 
 def default_encoder():
@@ -71,8 +72,10 @@ def parse_mode( mode ):
       extra += [ "--analysis-hq-min-size", p[1:] ]
     elif p.startswith( "t" ):
       extra += [ "--analysis-hq-min-tlayer", p[1:] ]
+    elif p.startswith( "s" ):
+      extra += [ "--analysis-hq-scc-off", p[1:] ]
     else:
-      raise SystemExit( f"unknown mode part '{p}' in '{mode}' (use e.g. 3, 3_a256, 3_t3, 3_a256_t3)" )
+      raise SystemExit( f"unknown mode part '{p}' in '{mode}' (use e.g. 3, 3_a256, 3_t3, 3_a256_t3, 3_a256_t3_s1)" )
   return int( parts[0] ), extra
 
 
@@ -133,6 +136,9 @@ def parse_log( job ):
     m = TIME_RE.search( line )
     if m:
       row["time_s"] = float( m.group( 1 ) )
+    m = SCC_RE.search( line )
+    if m:
+      row.update( scc_pics=int( m.group( 1 ) ), scc_weak=int( m.group( 2 ) ), scc_strong=int( m.group( 3 ) ) )
   if job.analysis is not None and job.analysis.exists():
     row["analysis_bytes"] = job.analysis.stat().st_size
   return row
@@ -211,7 +217,8 @@ def main():
   ok = run_parallel( dep_jobs, refs_of, args.jobs, "test encodes" )
 
   rows = [ parse_log( j ) for j in list( ref_jobs.values() ) + dep_jobs ]
-  fields = [ "seq", "width", "height", "qp", "mode", "frames", "kbps", "psnr_y", "psnr_u", "psnr_v", "psnr_yuv", "time_s", "analysis_bytes" ]
+  fields = [ "seq", "width", "height", "qp", "mode", "frames", "kbps", "psnr_y", "psnr_u", "psnr_v", "psnr_yuv", "time_s", "analysis_bytes",
+             "scc_pics", "scc_weak", "scc_strong" ]
   with open( out / "results.csv", "w", newline="" ) as f:
     w = csv.DictWriter( f, fieldnames=fields )
     w.writeheader()

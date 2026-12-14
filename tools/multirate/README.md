@@ -40,7 +40,7 @@ Useful options of `run_study.py`:
 | `--preset` | medium | |
 | `--ref-qps HQ LQ` | 22 37 | reference encodes (analysis saved) |
 | `--test-qps` | 27 32 | test encodes |
-| `--modes` | 3,7 | constrained modes for speed/BD-rate; `""` for none. Add HQ-bound thresholds with `_a<samples>` and `_t<layer>`, e.g. `3_a256_t3` |
+| `--modes` | 3,7 | constrained modes for speed/BD-rate; `""` for none. Add HQ-bound thresholds with `_a<samples>` and `_t<layer>`, e.g. `3_a256_t3`, and `_s1`/`_s2` to skip the HQ bound in screen content |
 | `--jobs` / `--threads` | cores/4, 4 | encodes in parallel / threads per encode |
 | `--seqs` | all | e.g. `--seqs BQSquare RaceHorses` for a quick first run |
 | `--dry-run` | | print the commands only |

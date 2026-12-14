@@ -485,6 +485,7 @@ public:
   std::string  m_mrLogFile;                                    ///< CSV log comparing final CUs with the reference CUs
   int          m_mrHqMinArea                   = 0;            ///< HQ bound only for partitions with at least this many luma samples
   int          m_mrHqMinTLayer                 = 0;            ///< HQ bound only from this temporal layer on
+  int          m_mrHqSccOff                    = 0;            ///< skip the HQ bound in screen content (1: weak+strong, 2: strong only)
 
   bool multiRateEnabled() const { return m_mrSaveMode != 0 || m_mrLoadMode != 0; }
 private:
@@ -1229,6 +1230,7 @@ int parse( int argc, char* argv[], vvenc_config* c, std::ostream& rcOstr )
     ("analysis-log",                  m_mrLogFile,               "write a CSV log comparing every final luma CU with the co-located HQ/LQ reference CUs")
     ("analysis-hq-min-size",          m_mrHqMinArea,             "apply the HQ bound only to partitions of at least this many luma samples, e.g. 256 (0: all)")
     ("analysis-hq-min-tlayer",        m_mrHqMinTLayer,           "apply the HQ bound only in pictures of at least this temporal layer, e.g. 3 (0: all)")
+    ("analysis-hq-scc-off",           m_mrHqSccOff,              "skip the HQ bound in pictures detected as screen content (0: off, 1: weak or strong SCC, 2: strong SCC only)")
     ;
   }
 

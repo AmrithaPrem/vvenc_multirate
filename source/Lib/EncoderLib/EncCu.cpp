@@ -873,7 +873,8 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
     {
       // the HQ bound is unreliable for small partitions and low temporal layers (agreement study): optionally skip it there
       const vvenc_multirate_cfg& mr = m_pcEncCfg->m_multiRate;
-      const bool useHq = (int)lumaArea.area() >= mr.m_hqMinArea && (int)slice.TLayer >= mr.m_hqMinTLayer;
+      const bool isScc = ( mr.m_hqSccOff == 1 && ( slice.pic->isSccWeak || slice.pic->isSccStrong ) ) || ( mr.m_hqSccOff == 2 && slice.pic->isSccStrong );
+      const bool useHq = (int)lumaArea.area() >= mr.m_hqMinArea && (int)slice.TLayer >= mr.m_hqMinTLayer && !isScc;
       mrDepth = mrDecideDepth( useHq ? m_mrCtu[0] : nullptr, m_mrCtu[1], lumaArea, partitioner.chType, partitioner.currDepth,
                                floorLog2( sps.CTUSize ), ( mr.m_loadMode & MR_LOAD_RELAXED ) != 0 );
       mrSkippedNonSplit = mrDepth.forceSplit && !isBoundary &&

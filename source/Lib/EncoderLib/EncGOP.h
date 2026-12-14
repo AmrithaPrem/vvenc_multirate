@@ -180,6 +180,9 @@ private:
   std::unique_ptr<MRAnalysisReader> m_mrReader[2];          // [0]: HQ reference, [1]: LQ reference
   std::unique_ptr<MRCompareLog>     m_mrLog;
   std::atomic<int>          m_mrNumMissing[2];
+  std::atomic<int>          m_mrNumPics;
+  std::atomic<int>          m_mrNumSccWeak;
+  std::atomic<int>          m_mrNumSccStrong;
 
 public:
   EncGOP( MsgLog& msglog );

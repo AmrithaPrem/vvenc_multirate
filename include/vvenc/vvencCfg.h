@@ -943,6 +943,7 @@ typedef struct vvenc_multirate_cfg
   char                m_logFile[ VVENC_MAX_STRING_LEN ];                                 // CSV log comparing every final CU with the reference CUs
   int                 m_hqMinArea;                                                       // apply the HQ bound only to partitions of at least this many luma samples (0: all)
   int                 m_hqMinTLayer;                                                     // apply the HQ bound only in pictures of at least this temporal layer (0: all)
+  int                 m_hqSccOff;                                                        // skip the HQ bound in screen content: 0 off, 1 pictures detected as (weak) SCC, 2 only strong SCC
 }vvenc_multirate_cfg;
 
 /* vvenc_multirate_cfg_default
